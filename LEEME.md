@@ -12,6 +12,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/rdi` | RDI, actas de reunión con seguimiento de acuerdos y registro de correspondencia |
 | `/oficios` | Oficios numerados por obra con la plantilla DLV, redacción con Claude, firma electrónica y verificación por QR |
 | `/tablero` | Tablero gerencial de todas las obras e informe semanal en PDF |
+| `/armado` | Control de armado: acero de refuerzo por elemento, nivel y marca; registro en obra con fotos, comparación con el modelo, Excel e informe PDF |
 | `/ciclo` | Inicio y cierre de obra: listas de arranque y cierre, recepción, balance final y encuesta al cliente |
 | `/costos` | Control de costos por obra: gastos reales, presupuesto meta, margen a la fecha y proyectado, caja |
 | `/personal` | Personal: trabajadores, asistencia diaria, avisos de entrada al IESS y roles de pago |
@@ -42,6 +43,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/compras.sql` | Compras | Se pega una vez en Supabase → SQL Editor, después de `costos.sql`. Reemplaza los permisos de `002_compras.sql` del módulo dlv-compras |
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
+| `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/avance_bim.sql` | Tablas del visor 3D (modelos y avance por elemento) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 
 ## Instalar como Worker (recomendado)
@@ -213,3 +215,15 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
 
 **Avisos (notificaciones):** ejecuta `supabase/avisos.sql`. Cada persona, desde la app instalada, toca la **campana** al pie del menú lateral y acepta el permiso. Avisa de: pedido de obra por aprobar (a los administradores), orden emitida por recibir (a los residentes de la obra) y oficio por firmar (al firmante). Las claves del servicio de avisos se crean solas en R2 (`_sistema/vapid.json`); no hay que configurar nada en Cloudflare. En el iPhone hace falta iOS 16.4 o posterior y abrir la app desde el ícono de la pantalla de inicio.
 
+
+
+## Control de armado (`/armado`)
+
+1. En Supabase → SQL Editor, ejecuta `supabase/armado.sql` (crea las tablas y agrega el programa al menú). Si usas `instalar_todo.sql`, ya está incluido.
+2. Como administrador, abre **Control de armado**, elige la obra y en **Importar base** sube el Excel de control generado desde el modelo
+   (hoja «Control»: ID, Elemento, Eje, Tipo, Nivel, Tramo, Sección, Marca, Tipo pieza, Ø, L teórica, Piezas teóricas, Traslape requerido).
+   Se puede volver a importar: las filas con el mismo ID se actualizan y los registros de obra se conservan. Si el Excel ya trae piezas colocadas, se importan como registros.
+3. En obra: elige el elemento (por código de eje, ej. CH07-7C), abre el nivel y toca **Registrar** en cada marca: piezas colocadas, longitud y traslape medidos (opcionales), observación y hasta 4 fotos.
+   **Registrar nivel completo** marca de una vez todas las marcas pendientes del nivel con las piezas teóricas.
+4. La comparación es automática: completo, incompleto, exceso, traslape corto (menor al del cuadro) y longitud distinta (más de 2 %).
+   **Resumen** muestra el avance por tipo y la matriz elemento × nivel en kg. **Excel** exporta la comparación y **Informe PDF** arma el informe con el panel fotográfico y firmas.
