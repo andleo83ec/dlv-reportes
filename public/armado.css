@@ -47,3 +47,15 @@
 @media (max-width:640px){.ar-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ar-kpis>div:nth-child(n+4){display:none}}
 .obracard .tblw{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
 .ar-mx td:first-child,.ar-mx th:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+/* registro por marca */
+.cj-g{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px 10px;margin:8px 0 12px}
+.cj-it{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--line);font-size:14px}
+.cj-it:first-child{border-top:0}
+.cj-it input[type=checkbox]{width:22px;height:22px;flex:none}
+.cj-it>span:nth-of-type(1){flex:1;min-width:0}
+.cj-it small{color:var(--muted)}
+.cj-it .cj-v{white-space:nowrap;color:var(--muted)}
+.cj-it.on{background:var(--soft)}
+.cj-it.ok{opacity:.6}
+.cj-it .mk-pz{width:76px;flex:none;text-align:right}
+.cj-res{margin-bottom:12px}

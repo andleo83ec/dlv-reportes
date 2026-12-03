@@ -230,6 +230,12 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
 4. La comparación es automática: completo, incompleto, exceso, traslape corto (menor al del cuadro) y longitud distinta (más de 2 %).
    **Resumen** muestra el avance por tipo y la matriz elemento × nivel en kg. **Excel** exporta la comparación y **Informe PDF** arma el informe con el panel fotográfico y firmas.
 
+## Control de armado: registro por marca
+
+En **Control de armado → Marcas** se ve el avance de cada marca (piezas teóricas y colocadas en toda la obra). **Registrar** abre la marca con todas sus ubicaciones
+(elemento, nivel y tramo): se marcan las colocadas —o «Marcar pendientes»—, se corrige el número de piezas si hace falta y se registran todas juntas con fecha,
+responsable, observación y fotos. Cada ubicación queda con su propio registro, igual que si se hubiera registrado desde la ficha del elemento.
+
 ## Control de hormigón (`/hormigon`)
 
 1. En Supabase → SQL Editor, ejecuta `supabase/hormigon.sql` (crea las tablas y agrega el programa al menú). Si usas `instalar_todo.sql`, ya está incluido.
@@ -238,7 +244,9 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
 3. En obra: elige el elemento (Z09-7D, CA1-B(3-4), MU-F(1-2), CH07-7C, LOSA N+4.50…) y toca **Registrar fundida** en cada componente: fecha, volumen de las guías, planta,
    asentamiento, códigos de probetas, observación y hasta 4 fotos. **Registrar fundida del elemento** reparte un volumen total entre los componentes pendientes (p. ej. losa y vigas).
    **Fundida de varios elementos** (en Elementos o con «Registrar» en cada fila de Fundidas) permite marcar varios elementos —p. ej. las columnas de un nivel o un grupo de zapatas— y registrar una sola fundida: el volumen de las guías se reparte en proporción al teórico pendiente de cada componente.
-4. Los resultados de las probetas se agregan después con **Ensayos** (7 y 28 días). La pestaña **Ensayos** lista las probetas que ya cumplieron la edad y no tienen resultado.
+4. Los resultados de las probetas se agregan después con **Resultados de probetas** (7 y 28 días). La pestaña **Ensayos** lista las probetas que ya cumplieron la edad y no tienen resultado.
+   En una fundida conjunta el resultado se carga una sola vez y se aplica a todos sus componentes. **Editar** corrige fecha, volumen total (se reparte en la misma proporción), guías, planta,
+   asentamiento, probetas y observación; **Borrar fundida** elimina la fundida completa y **Quitar este componente** saca uno y reparte su volumen entre los demás.
 5. Alertas automáticas: sobreconsumo (más de 5 % sobre el teórico), f'c a 7 días menor al 65 % de f'c, f'c a 28 días menor a f'c y fundida sin probetas.
    **Fundidas** muestra el avance por fundida y por grupo. **Excel** exporta el control y **Informe PDF** arma el informe con panel fotográfico y firmas.
 
