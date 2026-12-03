@@ -237,6 +237,7 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
    (hoja «Control»: ID, Grupo, Elemento, Eje, Tipo, Nivel, Componente, Dimensiones, f'c, Vol. teórico, Cofre, Fundida). Se puede volver a importar: las filas con el mismo ID se actualizan y los registros de obra se conservan.
 3. En obra: elige el elemento (Z09-7D, CA1-B(3-4), MU-F(1-2), CH07-7C, LOSA N+4.50…) y toca **Registrar fundida** en cada componente: fecha, volumen de las guías, planta,
    asentamiento, códigos de probetas, observación y hasta 4 fotos. **Registrar fundida del elemento** reparte un volumen total entre los componentes pendientes (p. ej. losa y vigas).
+   **Fundida de varios elementos** (en Elementos o con «Registrar» en cada fila de Fundidas) permite marcar varios elementos —p. ej. las columnas de un nivel o un grupo de zapatas— y registrar una sola fundida: el volumen de las guías se reparte en proporción al teórico pendiente de cada componente.
 4. Los resultados de las probetas se agregan después con **Ensayos** (7 y 28 días). La pestaña **Ensayos** lista las probetas que ya cumplieron la edad y no tienen resultado.
 5. Alertas automáticas: sobreconsumo (más de 5 % sobre el teórico), f'c a 7 días menor al 65 % de f'c, f'c a 28 días menor a f'c y fundida sin probetas.
    **Fundidas** muestra el avance por fundida y por grupo. **Excel** exporta el control y **Informe PDF** arma el informe con panel fotográfico y firmas.

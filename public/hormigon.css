@@ -2,3 +2,13 @@
 .ar-it.exceso{border-left-color:var(--bad)}
 .ar-hist .ar-form{margin-top:6px}
 .ar-est.pendiente{background:var(--soft);color:var(--muted)}
+.ar-conj{margin:2px 0 10px}
+.cj-lista{display:flex;flex-direction:column;gap:10px;margin:8px 0 12px}
+.cj-g{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.cj-gh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.cj-it{display:flex;align-items:center;gap:8px;padding:7px 4px;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.cj-it input{width:20px;height:20px;flex:none}
+.cj-it span:nth-of-type(1){flex:1}
+.cj-it .cj-v{white-space:nowrap;color:var(--muted)}
+.cj-it.on{background:var(--soft)}
+.cj-res{margin-bottom:12px}
