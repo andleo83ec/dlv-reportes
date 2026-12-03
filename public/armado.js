@@ -25,6 +25,7 @@ let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let items = [], regs = {}, cargado = false, sinTabla = false;
 let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", q: "" };
 let form = null, abiertos = {}, histAb = {}, confNivel = "", imp = null, ocupado = false;
+let mk = null;   // registro por marca: { key, sel: {item_id: piezas}, q }
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 
@@ -121,19 +122,21 @@ function render() {
   const m = $("#main");
   $("#top").hidden = !user;
   $("#dock").hidden = !(user && cargado && !sinTabla && items.length);
-  $("#btnVolver").hidden = vista !== "ficha";
+  $("#btnVolver").hidden = vista !== "ficha" && vista !== "marca";
   $("#estado").textContent = ocupado ? "Guardando…" : "";
   if (!user) { m.innerHTML = `<div class="empty"><b>Inicia sesión</b><span>Entra desde el menú de DLV.</span><a class="btn primary" href="/">Ir al menú</a></div>`; return; }
   if (!obraId) { m.innerHTML = `<div class="empty"><b>Sin obras asignadas.</b></div>`; return; }
   if (!cargado) { m.innerHTML = `<div class="empty">Cargando…</div>`; return; }
   if (sinTabla) { m.innerHTML = `<div class="empty"><b>Falta activar el control de armado.</b><span>Ejecuta <b>supabase/armado.sql</b> en Supabase → SQL Editor y recarga.</span></div>`; return; }
   if (vista === "ficha" && elSel) m.innerHTML = vistaFicha();
+  else if (vista === "marca" && mk) m.innerHTML = vistaMarca();
   else {
     const tabs = `<div class="segtabs" role="tablist">
       <button type="button" role="tab" data-vista="lista" aria-selected="${vista === "lista"}">Elementos</button>
+      <button type="button" role="tab" data-vista="marcas" aria-selected="${vista === "marcas"}">Marcas</button>
       <button type="button" role="tab" data-vista="resumen" aria-selected="${vista === "resumen"}">Resumen</button>
       ${esAdmin() ? `<button type="button" role="tab" data-vista="importar" aria-selected="${vista === "importar"}">Importar base</button>` : ""}</div>`;
-    m.innerHTML = tabs + (vista === "importar" && esAdmin() ? vistaImportar() : !items.length ? vacio() : vista === "resumen" ? vistaResumen() : vistaLista());
+    m.innerHTML = tabs + (vista === "importar" && esAdmin() ? vistaImportar() : !items.length ? vacio() : vista === "resumen" ? vistaResumen() : vista === "marcas" ? vistaMarcas() : vistaLista());
   }
   pintarFotos();
 }
@@ -221,6 +224,66 @@ function vistaResumen() {
     <section class="obracard"><h3 class="h3n">Avance por elemento y nivel (kg)</h3><div class="tblw"><table class="cmp ar-tb ar-mx"><thead><tr><th>Elemento</th>${niv.map((n) => `<th>${esc(n)}</th>`).join("")}<th>Total</th></tr></thead><tbody>
       ${filas.map(([el, its]) => `<tr><td><button class="lnk" type="button" data-el="${esc(el)}">${esc(el)}</button></td>${niv.map((n) => { const x = its.filter((i) => i.nivel === n); if (!x.length) return `<td class="na">—</td>`; const s = resumen(x); return `<td style="--p:${Math.min(100, s.p).toFixed(0)}%" class="mx${s.al ? " al" : ""}">${pct(s.p)}</td>`; }).join("")}<td><b>${pct(resumen(its).p)}</b></td></tr>`).join("")}
     </tbody></table></div><span class="code">% = kg colocado / kg teórico (con la longitud medida cuando existe). Toca un elemento para abrir su ficha.</span></section>`;
+}
+
+/* ---------- registro por marca ---------- */
+const mkKey = (it) => it.marca + "|" + it.diametro;
+const colocadas = (it) => { const r = (regs[it.id] || [])[0]; return r ? num(r.piezas) : 0; };
+function vistaMarcas() {
+  const lista = filtrados(), g = new Map();
+  for (const it of lista) { const k = mkKey(it); if (!g.has(k)) g.set(k, []); g.get(k).push(it); }
+  const filas = [...g.entries()].sort((a, b) => b[1][0].diametro - a[1][0].diametro || a[1][0].marca.localeCompare(b[1][0].marca, "es", { numeric: true }));
+  return kpis(resumen(lista)) + filtrosHTML() + `<span class="code">Elige una marca para registrar de una sola vez en todos los elementos y niveles donde se colocó.</span>
+    <div class="tblw"><table class="cmp ar-tb mk-tb"><thead><tr><th>Marca</th><th>Ø</th><th>Pieza</th><th>Elem.</th><th>Pzas teór.</th><th>Colocadas</th><th>Avance</th><th></th></tr></thead><tbody>
+    ${filas.map(([k, its]) => { const s = resumen(its), pt = its.reduce((a, i) => a + num(i.piezas), 0), pc = its.reduce((a, i) => a + colocadas(i), 0), it0 = its[0];
+      return `<tr><td><b>${esc(it0.marca)}</b></td><td>${it0.diametro}</td><td>${esc(it0.pieza || "")}</td><td>${new Set(its.map((i) => i.elemento)).size}</td><td>${nf(pt)}</td><td>${nf(pc)}</td>
+        <td style="--p:${Math.min(100, s.p).toFixed(0)}%" class="mx${s.al ? " al" : ""}">${pct(s.p)}</td><td><button class="btn sm ghost" type="button" data-mk="${esc(k)}">Registrar</button></td></tr>`; }).join("") || `<tr><td colspan="8">Ninguna marca coincide con el filtro.</td></tr>`}
+    </tbody></table></div>`;
+}
+function abrirMarca(k) {
+  mk = { key: k, sel: {}, q: "" };
+  form = { marca: true, fecha: hoy(), responsable: (perfil && perfil.nombre) || "", observacion: "", fotos: [] };
+  vista = "marca"; render(); window.scrollTo(0, 0);
+}
+function vistaMarca() {
+  const its = items.filter((i) => mkKey(i) === mk.key).sort((a, b) => a.elemento.localeCompare(b.elemento, "es", { numeric: true }) || a.orden - b.orden);
+  const it0 = its[0] || {}, q = mk.q.toLowerCase();
+  const vis = its.filter((i) => !q || (i.elemento + " " + (i.eje || "") + " " + i.nivel + " " + (i.tramo || "")).toLowerCase().includes(q));
+  const ids = Object.keys(mk.sel), selIts = its.filter((i) => ids.includes(i.id)), pzSel = selIts.reduce((a, i) => a + num(mk.sel[i.id]), 0);
+  const pend = vis.filter((i) => estado(i).est !== "COMPLETO");
+  const filas = vis.map((it) => { const e = estado(it), on = it.id in mk.sel, comp = e.est === "COMPLETO";
+    return `<div class="cj-it${on ? " on" : ""}${comp ? " ok" : ""}"><input type="checkbox" data-mks="${it.id}"${on ? " checked" : ""}${comp ? " disabled" : ""} aria-label="Marcar ${esc(it.elemento)} ${esc(it.nivel)}">
+      <span><b>${esc(it.elemento)}</b> · ${esc(nomNivel(it.nivel))}${it.tramo ? `<small class="ar-tr"> ${esc(it.tramo)}</small>` : ""}<br><small>${e.r ? nf(e.r.piezas) + " de " : ""}${nf(it.piezas)} pzas · L ${nf(it.longitud)} m</small></span>
+      ${comp ? pillEst(e.est) : on ? `<input class="mk-pz" type="number" inputmode="numeric" min="0" step="1" data-mkp="${it.id}" value="${esc(mk.sel[it.id])}" aria-label="Piezas colocadas">` : `<span class="cj-v">${nf(it.piezas)} pzas</span>`}</div>`; }).join("");
+  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(it0.marca || "")} · Ø${it0.diametro || ""}</h1><span class="ar-sub">${esc(it0.pieza || "")}${it0.forma ? " · " + esc(it0.forma) : ""} · L ${nf(it0.longitud)} m${it0.traslape != null ? " · traslape " + nf(it0.traslape) + " cm" : ""}</span></div></div>
+    ${kpis(resumen(its))}
+    <div class="ar-filtros"><label class="fld"><span>Buscar</span><input type="search" data-mkq="1" value="${esc(mk.q)}" placeholder="Elemento, eje o nivel"></label></div>
+    <div class="ar-acc"><button class="btn sm ghost" type="button" data-mkall="1">Marcar pendientes (${pend.length})</button>${ids.length ? `<button class="btn sm ghost" type="button" data-mknone="1">Limpiar</button>` : ""}</div>
+    <div class="cj-g">${filas || `<div class="empty">Ningún elemento coincide con la búsqueda.</div>`}</div>
+    <div class="ar-it cj-res"><div class="ar-row"><b class="ar-mk">${selIts.length} ubicaci${selIts.length === 1 ? "ón" : "ones"} · ${nf(pzSel)} piezas</b>
+      <span class="ar-q">${kg(selIts.reduce((a, i) => a + num(mk.sel[i.id]) * num(i.longitud) * num(i.kg_m), 0), 0)} kg</span></div>
+      <span class="ar-sub">Por defecto se registran las piezas teóricas; corrige el número en la fila si se colocaron menos.</span>
+      ${selIts.length ? `<div class="ar-form"><div class="grid2"><label class="fld"><span>Fecha</span><input type="date" data-ff="fecha" value="${esc(form.fecha)}"></label>
+        <label class="fld"><span>Responsable</span><input type="text" data-ff="responsable" value="${esc(form.responsable)}"></label>
+        <label class="fld"><span>Observación</span><input type="text" data-ff="observacion" value="${esc(form.observacion)}"></label></div>
+        <div class="ar-fotos">${form.fotos.map((p, i) => `<span class="ar-ft"><img data-key="${esc(p.key)}" alt="Foto"><button class="x" type="button" data-delfoto="${i}" aria-label="Quitar foto">×</button></span>`).join("")}${form.subiendo ? `<span class="ar-sub">Subiendo foto…</span>` : ""}</div>
+        <div class="ar-acc"><label class="btn sm"><input type="file" accept="image/*" capture="environment" multiple data-fotos="1" hidden>Agregar fotos</label><span class="sp"></span>
+          <button class="btn sm primary" type="button" data-mkguardar="1"${form.subiendo || ocupado ? " disabled" : ""}>Registrar ${selIts.length}</button></div></div>` : ""}</div>`;
+}
+async function guardarMarca() {
+  if (ocupado || !mk) return;
+  const its = items.filter((i) => i.id in mk.sel);
+  if (!its.length) return toast("Marca al menos una ubicación.");
+  for (const it of its) if (!(parseInt(mk.sel[it.id], 10) >= 0)) return toast("Revisa las piezas de " + it.elemento + ".");
+  const obs = [form.observacion || null, "Registro por marca " + its[0].marca].filter(Boolean).join(" · ");
+  const rows = its.map((it) => ({ obra_id: obraId, item_id: it.id, fecha: form.fecha || hoy(), piezas: parseInt(mk.sel[it.id], 10), responsable: form.responsable || null, observacion: obs, fotos: form.fotos }));
+  ocupado = true; render();
+  const { data, error } = await sb.from("armado_registros").insert(rows).select();
+  ocupado = false;
+  if (error) { toast("No se pudo guardar: " + error.message); return render(); }
+  for (const r of data || []) (regs[r.item_id] = regs[r.item_id] || []).unshift(r);
+  mk.sel = {}; form.fotos = []; form.observacion = "";
+  toast(rows.length + " ubicaciones registradas para " + its[0].marca + "."); render();
 }
 
 /* ---------- importar base (Excel de control) ---------- */
@@ -428,12 +491,16 @@ async function pdf() {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.ff && form) { form[t.dataset.ff] = t.value; return; }
+  if (t.dataset.mkp && mk) { mk.sel[t.dataset.mkp] = t.value; return; }
+  if (t.dataset.mkq && mk) { mk.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector("[data-mkq]"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
   if (t.dataset.f === "q") { filtro.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-f="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }
 });
 document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} vista = "lista"; elSel = ""; imp = null; cargarObra(); return; }
   if (t.dataset.f && t.dataset.f !== "q") { filtro[t.dataset.f] = t.value; if (t.dataset.f === "grupo") filtro.tipo = ""; render(); return; }
+  if (t.dataset.mks && mk) { const it = items.find((i) => i.id === t.dataset.mks); if (t.checked) mk.sel[t.dataset.mks] = String(Math.round(num(it.piezas))); else delete mk.sel[t.dataset.mks]; render(); return; }
+  if (t.dataset.mkp && mk) { render(); return; }
   if (t.dataset.fotos && form) { const fs = [...t.files]; t.value = ""; subirFotos(fs); return; }
   if (t.id === "impFile" && t.files[0]) { leerExcel(t.files[0]); return; }
   if (t.id === "impRegs" && imp) { imp.conRegs = t.checked; return; }
@@ -443,7 +510,11 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.vista) { vista = b.dataset.vista; render(); return; }
   if (b.dataset.el) { elSel = b.dataset.el; vista = "ficha"; form = null; confNivel = ""; render(); window.scrollTo(0, 0); return; }
-  if (b.id === "btnVolver") { vista = "lista"; form = null; render(); return; }
+  if (b.dataset.mk) { abrirMarca(b.dataset.mk); return; }
+  if (b.dataset.mkall && mk) { const q = mk.q.toLowerCase(); for (const it of items.filter((i) => mkKey(i) === mk.key && estado(i).est !== "COMPLETO" && (!q || (i.elemento + " " + (i.eje || "") + " " + i.nivel + " " + (i.tramo || "")).toLowerCase().includes(q)))) if (!(it.id in mk.sel)) mk.sel[it.id] = String(Math.round(num(it.piezas))); render(); return; }
+  if (b.dataset.mknone && mk) { mk.sel = {}; render(); return; }
+  if (b.dataset.mkguardar) { guardarMarca(); return; }
+  if (b.id === "btnVolver") { if (vista === "marca") { vista = "marcas"; mk = null; } else vista = "lista"; form = null; render(); return; }
   if (b.dataset.reg) { const it = items.find((i) => i.id === b.dataset.reg); if (it) abrirForm(it); return; }
   if (b.dataset.cancel) { form = null; render(); return; }
   if (b.dataset.guardar) { guardarForm(); return; }
