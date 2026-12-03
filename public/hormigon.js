@@ -28,6 +28,7 @@ let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let items = [], regs = {}, cargado = false, sinTabla = false;
 let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", q: "" };
 let form = null, ens = null, abiertos = {}, histAb = {}, imp = null, ocupado = false;
+let conj = null;   // fundida conjunta: { sel: Set(item_id), fund: "", q: "" }
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 
@@ -134,13 +135,14 @@ function render() {
   const m = $("#main");
   $("#top").hidden = !user;
   $("#dock").hidden = !(user && cargado && !sinTabla && items.length);
-  $("#btnVolver").hidden = vista !== "ficha";
+  $("#btnVolver").hidden = vista !== "ficha" && vista !== "conjunta";
   $("#estado").textContent = ocupado ? "Guardando…" : "";
   if (!user) { m.innerHTML = `<div class="empty"><b>Inicia sesión</b><span>Entra desde el menú de DLV.</span><a class="btn primary" href="/">Ir al menú</a></div>`; return; }
   if (!obraId) { m.innerHTML = `<div class="empty"><b>Sin obras asignadas.</b></div>`; return; }
   if (!cargado) { m.innerHTML = `<div class="empty">Cargando…</div>`; return; }
   if (sinTabla) { m.innerHTML = `<div class="empty"><b>Falta activar el control de hormigón.</b><span>Ejecuta <b>supabase/hormigon.sql</b> en Supabase → SQL Editor y recarga.</span></div>`; return; }
   if (vista === "ficha" && elSel) m.innerHTML = vistaFicha();
+  else if (vista === "conjunta" && conj) m.innerHTML = vistaConjunta();
   else {
     const pe = items.length ? porEnsayar().length : 0;
     const tabs = `<div class="segtabs" role="tablist">
@@ -179,7 +181,7 @@ function vistaLista() {
       <span class="meter"><i style="width:${Math.min(100, s.p).toFixed(1)}%"></i></span>
       <span class="ar-sub">${pct(s.p)} · ${s.fun} de ${s.n} fundidos${s.desp != null ? " · " + pctS(s.desp) : ""}${s.al ? ` · <b class="rojo">${s.al} alerta${s.al > 1 ? "s" : ""}</b>` : ""}</span></button>`;
   }).join("");
-  return kpis(resumen(lista)) + filtrosHTML() + `<div class="ar-grid">${cards || `<div class="empty">Ningún elemento coincide con el filtro.</div>`}</div>`;
+  return kpis(resumen(lista)) + filtrosHTML() + `<button class="btn sm primary ar-conj" type="button" data-conj="1">Fundida de varios elementos</button><div class="ar-grid">${cards || `<div class="empty">Ningún elemento coincide con el filtro.</div>`}</div>`;
 }
 function vistaFicha() {
   const its = items.filter((i) => i.elemento === elSel), it0 = its[0] || {}, s = resumen(its);
@@ -223,13 +225,13 @@ function ensHTML(it) {
 function formHTML(it, grupo) {
   const tv = it ? num(it.volumen) - estado(it).vc : grupo.reduce((s, i) => s + num(i.volumen), 0);
   return `<div class="ar-form">
-    ${grupo ? `<span class="ar-sub"><b>Fundida del elemento:</b> el volumen se reparte en proporción al teórico entre ${grupo.map((i) => esc(i.componente)).join(", ")}.</span>` : ""}
+    ${grupo && !form.conj ? `<span class="ar-sub"><b>Fundida del elemento:</b> el volumen se reparte en proporción al teórico entre ${grupo.map((i) => esc(i.componente)).join(", ")}.</span>` : ""}
     <div class="grid2"><label class="fld"><span>Fecha</span><input type="date" data-ff="fecha" value="${esc(form.fecha)}"></label>
       <label class="fld"><span>Volumen colocado (m³, teórico ${m3(Math.max(0, tv))})</span><input type="number" inputmode="decimal" min="0" step="0.01" data-ff="volumen" value="${esc(form.volumen)}"></label>
       <label class="fld"><span>Guías / mixers</span><input type="text" data-ff="guias" value="${esc(form.guias)}" placeholder="Ej.: 1021, 1022, 1023"></label>
       <label class="fld"><span>Planta / proveedor</span><input type="text" data-ff="proveedor" value="${esc(form.proveedor)}"></label>
       <label class="fld"><span>Asentamiento (cm)</span><input type="number" inputmode="decimal" step="0.5" data-ff="asentamiento" value="${esc(form.asentamiento)}"></label>
-      <label class="fld"><span>Probetas (códigos)</span><input type="text" data-ff="probetas" value="${esc(form.probetas)}" placeholder="Ej.: ${esc((it ? it.elemento : elSel) + "-1/2/3")}"></label>
+      <label class="fld"><span>Probetas (códigos)</span><input type="text" data-ff="probetas" value="${esc(form.probetas)}" placeholder="Ej.: ${esc((it ? it.elemento : form.conj ? "F-" + hoy().slice(5) : elSel) + "-1/2/3")}"></label>
       <label class="fld"><span>Responsable</span><input type="text" data-ff="responsable" value="${esc(form.responsable)}"></label>
       <label class="fld"><span>Observación</span><input type="text" data-ff="observacion" value="${esc(form.observacion)}" placeholder="Ej.: vibrado completo, curado con agua"></label></div>
     <div class="ar-fotos">${form.fotos.map((p, i) => `<span class="ar-ft"><img data-key="${esc(p.key)}" alt="Foto"><button class="x" type="button" data-delfoto="${i}" aria-label="Quitar foto">×</button></span>`).join("")}
@@ -237,15 +239,43 @@ function formHTML(it, grupo) {
     <div class="ar-acc"><label class="btn sm"><input type="file" accept="image/*" capture="environment" multiple data-fotos="1" hidden>Agregar fotos</label>
       <span class="sp"></span><button class="btn sm ghost" type="button" data-cancel="1">Cancelar</button><button class="btn sm primary" type="button" data-guardar="1"${form.subiendo ? " disabled" : ""}>Guardar</button></div></div>`;
 }
+const fundKey = (it) => it.fundida || nomNivel(it.nivel);
+function abrirConjunta(fund) {
+  conj = { sel: new Set(), fund: fund || "", q: "", from: vista };
+  if (fund) for (const it of items) if (fundKey(it) === fund && estado(it).est === "PENDIENTE") conj.sel.add(it.id);
+  form = nuevoForm({ conj: true }); ens = null; vista = "conjunta"; render(); window.scrollTo(0, 0);
+}
+function vistaConjunta() {
+  const funds = uniq(items.map(fundKey));
+  const vis = items.filter((it) => estado(it).est !== "FUNDIDO" && (!conj.fund || fundKey(it) === conj.fund) &&
+    (!conj.q || (it.elemento + " " + (it.eje || "") + " " + it.componente + " " + it.nivel).toLowerCase().includes(conj.q.toLowerCase())));
+  const sel = items.filter((i) => conj.sel.has(i.id)), vt = sel.reduce((s, i) => s + Math.max(0, num(i.volumen) - estado(i).vc), 0);
+  const grupos = new Map(); for (const it of vis) { const k = fundKey(it); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); }
+  const lista = [...grupos.entries()].sort((a, b) => nat(a[0], b[0])).map(([k, its]) => {
+    its.sort((a, b) => nat(a.elemento, b.elemento) || a.orden - b.orden);
+    const todos = its.every((i) => conj.sel.has(i.id));
+    return `<div class="cj-g"><div class="cj-gh"><b>${esc(k)}</b><button class="btn sm ghost" type="button" data-cjall="${esc(k)}">${todos ? "Quitar todos" : "Marcar todos"}</button></div>
+      ${its.map((it) => { const e = estado(it), rest = num(it.volumen) - e.vc; return `<label class="cj-it${conj.sel.has(it.id) ? " on" : ""}"><input type="checkbox" data-cj="${it.id}"${conj.sel.has(it.id) ? " checked" : ""}>
+        <span><b>${esc(it.elemento)}</b> · ${esc(it.componente)}${it.nivel && !/^N[+-]|RAMPA/.test(it.nivel) ? " · " + esc(it.nivel) : ""}</span><span class="cj-v">${m3(rest)} m³${e.est === "PARCIAL" ? " (resta)" : ""}</span></label>`; }).join("")}</div>`;
+  }).join("");
+  return `<div class="ar-fh"><div><h1 class="ar-t">Fundida de varios elementos</h1><span class="ar-sub">Marca lo que se funde hoy. El volumen de las guías se reparte en proporción al teórico de cada componente.</span></div></div>
+    <div class="ar-filtros"><label class="fld"><span>Fundida</span><select data-cjf="fund"><option value="">Todas</option>${funds.map((f) => `<option${f === conj.fund ? " selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
+      <label class="fld"><span>Buscar</span><input type="search" data-cjf="q" value="${esc(conj.q)}" placeholder="Elemento, eje o nivel"></label></div>
+    <div class="cj-lista">${lista || `<div class="empty">No hay componentes pendientes con ese filtro.</div>`}</div>
+    <div class="ar-it cj-res"><div class="ar-row"><b class="ar-mk">${sel.length} componente${sel.length === 1 ? "" : "s"} · ${new Set(sel.map((i) => i.elemento)).size} elemento${new Set(sel.map((i) => i.elemento)).size === 1 ? "" : "s"}</b>
+      <span class="ar-q">${m3(vt)} m³ teóricos</span>${sel.length ? `<button class="btn sm ghost" type="button" data-cjnone="1">Limpiar</button>` : ""}</div>
+      ${uniq(sel.map((i) => String(i.fc))).length > 1 ? `<span class="ar-al">Atención: hay componentes con distinto f'c (${uniq(sel.map((i) => String(i.fc))).join(", ")}).</span>` : ""}
+      ${sel.length ? formHTML(null, sel) : ""}</div>`;
+}
 function vistaFundidas() {
   const lista = filtrados(), fu = new Map();
   for (const it of lista) { const k = it.fundida || nomNivel(it.nivel); if (!fu.has(k)) fu.set(k, []); fu.get(k).push(it); }
   const filas = [...fu.entries()].sort((a, b) => nat(a[0], b[0]));
   const porGrupo = new Map(); for (const it of lista) { if (!porGrupo.has(it.grupo)) porGrupo.set(it.grupo, []); porGrupo.get(it.grupo).push(it); }
   return kpis(resumen(lista)) + filtrosHTML() + `
-    <section class="obracard"><h3 class="h3n">Programa de fundidas</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Fundida</th><th>f'c</th><th>Compon.</th><th>m³ teórico</th><th>m³ colocado</th><th>Avance</th><th>Desperdicio</th><th>Pend.</th><th>Alertas</th></tr></thead><tbody>
+    <section class="obracard"><h3 class="h3n">Programa de fundidas</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Fundida</th><th>f'c</th><th>Compon.</th><th>m³ teórico</th><th>m³ colocado</th><th>Avance</th><th>Desperdicio</th><th>Pend.</th><th>Alertas</th><th></th></tr></thead><tbody>
       ${filas.map(([k, its]) => { const s = resumen(its); return `<tr><td>${esc(k)}</td><td>${uniq(its.map((i) => String(i.fc))).join(", ")}</td><td>${s.n}</td><td>${m3(s.vt)}</td><td>${m3(s.vc)}</td>
-        <td style="--p:${Math.min(100, s.p).toFixed(0)}%" class="mx">${pct(s.p)}</td><td class="${s.desp != null && s.desp > TOL * 100 ? "rojo" : ""}">${s.desp == null ? "—" : pctS(s.desp)}</td><td>${s.pend}</td><td class="${s.al ? "rojo" : ""}">${s.al}</td></tr>`; }).join("")}
+        <td style="--p:${Math.min(100, s.p).toFixed(0)}%" class="mx">${pct(s.p)}</td><td class="${s.desp != null && s.desp > TOL * 100 ? "rojo" : ""}">${s.desp == null ? "—" : pctS(s.desp)}</td><td>${s.pend}</td><td class="${s.al ? "rojo" : ""}">${s.al}</td><td>${s.pend ? `<button class="btn sm ghost" type="button" data-conj="1" data-fund="${esc(k)}">Registrar</button>` : ""}</td></tr>`; }).join("")}
     </tbody></table></div><span class="code">Avance = m³ teóricos de componentes fundidos / m³ teóricos. Desperdicio = colocado / teórico de lo ya registrado.</span></section>
     <section class="obracard"><h3 class="h3n">Por grupo</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Grupo</th><th>Elementos</th><th>m³ teórico</th><th>m³ colocado</th><th>Avance</th><th>Alertas</th></tr></thead><tbody>
       ${[...porGrupo.entries()].map(([g, its]) => { const s = resumen(its); return `<tr><td>${esc(g)}</td><td>${new Set(its.map((i) => i.elemento)).size}</td><td>${m3(s.vt)}</td><td>${m3(s.vc)}</td><td>${pct(s.p)}</td><td class="${s.al ? "rojo" : ""}">${s.al}</td></tr>`; }).join("")}
@@ -354,7 +384,14 @@ async function guardarForm() {
   const base = { obra_id: obraId, fecha: form.fecha || hoy(), guias: form.guias || null, proveedor: form.proveedor || null,
     asentamiento: form.asentamiento !== "" ? num(form.asentamiento) : null, probetas: form.probetas || null, responsable: form.responsable || null, observacion: form.observacion || null, fotos: form.fotos };
   let rows;
-  if (form.grupo) {
+  if (form.conj) {
+    const sel = items.filter((i) => conj && conj.sel.has(i.id));
+    if (!sel.length) return toast("Marca al menos un componente.");
+    const pesos = sel.map((i) => Math.max(0, num(i.volumen) - estado(i).vc) || num(i.volumen)), tt = pesos.reduce((a, b) => a + b, 0);
+    let acum = 0;
+    rows = sel.map((it, k) => { const vv = k === sel.length - 1 ? +(v - acum).toFixed(3) : +(v * pesos[k] / (tt || 1)).toFixed(3); acum += vv;
+      return { ...base, item_id: it.id, volumen: vv, observacion: [base.observacion, "Fundida conjunta: " + nf(v) + " m³ en " + sel.length + " componentes"].filter(Boolean).join(" · ") }; });
+  } else if (form.grupo) {
     const pend = items.filter((i) => i.elemento === form.grupo && estado(i).est === "PENDIENTE"), tt = pend.reduce((s, i) => s + num(i.volumen), 0);
     if (!pend.length) return toast("No hay componentes pendientes.");
     let acum = 0;
@@ -366,7 +403,8 @@ async function guardarForm() {
   ocupado = false;
   if (error) { toast("No se pudo guardar: " + error.message); return render(); }
   for (const r of data || []) (regs[r.item_id] = regs[r.item_id] || []).unshift(r);
-  form = null; toast(rows.length > 1 ? "Fundida registrada en " + rows.length + " componentes." : "Fundida registrada."); render();
+  if (form.conj && conj) { conj.sel = new Set(); form = nuevoForm({ conj: true }); } else form = null;
+  toast(rows.length > 1 ? "Fundida registrada en " + rows.length + " componentes." : "Fundida registrada."); render();
 }
 async function guardarEnsayos() {
   if (!ens || ocupado) return;
@@ -486,11 +524,14 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.ff && form) { form[t.dataset.ff] = t.value; return; }
   if (t.dataset.ef && ens) { ens[t.dataset.ef] = t.value; return; }
+  if (t.dataset.cjf === "q" && conj) { conj.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-cjf="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
   if (t.dataset.f === "q") { filtro.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-f="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }
 });
 document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} vista = "lista"; elSel = ""; imp = null; cargarObra(); return; }
+  if (t.dataset.cj && conj) { if (t.checked) conj.sel.add(t.dataset.cj); else conj.sel.delete(t.dataset.cj); render(); return; }
+  if (t.dataset.cjf === "fund" && conj) { conj.fund = t.value; render(); return; }
   if (t.dataset.f && t.dataset.f !== "q") { filtro[t.dataset.f] = t.value; if (t.dataset.f === "grupo") filtro.tipo = ""; render(); return; }
   if (t.dataset.fotos && form) { const fs = [...t.files]; t.value = ""; subirFotos(fs); return; }
   if (t.id === "impFile" && t.files[0]) { leerExcel(t.files[0]); return; }
@@ -502,10 +543,14 @@ document.addEventListener("click", (e) => {
   if (b.dataset.vista) { vista = b.dataset.vista; render(); return; }
   if (b.dataset.ensir) { const it = items.find((i) => i.id === b.dataset.it); if (it) { elSel = it.elemento; vista = "ficha"; histAb[it.id] = true; const r = (regs[it.id] || []).find((x) => x.id === b.dataset.ensir); ens = { id: b.dataset.ensir, fc7: r && r.fc7 != null ? r.fc7 : "", fc28: r && r.fc28 != null ? r.fc28 : "" }; form = null; render(); window.scrollTo(0, 0); } return; }
   if (b.dataset.el) { elSel = b.dataset.el; vista = "ficha"; form = null; ens = null; render(); window.scrollTo(0, 0); return; }
-  if (b.id === "btnVolver") { vista = "lista"; form = null; ens = null; render(); return; }
+  if (b.dataset.conj) { abrirConjunta(b.dataset.fund || ""); return; }
+  if (b.dataset.cjall && conj) { const its = items.filter((i) => fundKey(i) === b.dataset.cjall && estado(i).est !== "FUNDIDO" && (!conj.q || (i.elemento + " " + (i.eje || "") + " " + i.componente + " " + i.nivel).toLowerCase().includes(conj.q.toLowerCase())));
+    const todos = its.every((i) => conj.sel.has(i.id)); for (const i of its) { if (todos) conj.sel.delete(i.id); else conj.sel.add(i.id); } render(); return; }
+  if (b.dataset.cjnone && conj) { conj.sel = new Set(); render(); return; }
+  if (b.id === "btnVolver") { vista = vista === "conjunta" && conj && conj.from === "fundidas" ? "fundidas" : "lista"; conj = null; form = null; ens = null; render(); return; }
   if (b.dataset.reg) { const it = items.find((i) => i.id === b.dataset.reg); if (it) abrirForm(it); return; }
   if (b.dataset.grupo) { abrirGrupo(); return; }
-  if (b.dataset.cancel) { form = null; render(); return; }
+  if (b.dataset.cancel) { if (vista === "conjunta") { vista = conj && conj.from === "fundidas" ? "fundidas" : "lista"; conj = null; } form = null; render(); return; }
   if (b.dataset.guardar) { guardarForm(); return; }
   if (b.dataset.delfoto != null && form) { form.fotos.splice(+b.dataset.delfoto, 1); render(); return; }
   if (b.dataset.hist) { histAb[b.dataset.hist] = !histAb[b.dataset.hist]; render(); return; }
