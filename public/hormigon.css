@@ -1,0 +1,4 @@
+/* Control de hormigón: reutiliza armado.css; ajustes propios */
+.ar-it.exceso{border-left-color:var(--bad)}
+.ar-hist .ar-form{margin-top:6px}
+.ar-est.pendiente{background:var(--soft);color:var(--muted)}
