@@ -179,7 +179,8 @@ function vistaFicha() {
       ${sn.comp < sn.n ? `<button class="btn sm${confNivel === key ? " primary" : ""}" type="button" data-nivelok="${esc(key)}">${confNivel === key ? "Toca otra vez para confirmar" : "Registrar nivel completo (piezas teóricas)"}</button>` : ""}
     </div></details>`;
   }).join("");
-  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(elSel)}</h1><span class="ar-sub">Tipo ${esc(it0.tipo || "—")} · eje ${esc(it0.eje || "—")} · ${esc(it0.grupo || "")}</span></div></div>
+  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(elSel)}</h1><span class="ar-sub">Tipo ${esc(it0.tipo || "—")} · eje ${esc(it0.eje || "—")} · ${esc(it0.grupo || "")}</span></div>
+      <a class="btn sm" href="/planos?obra=${encodeURIComponent(obraId)}&elemento=${encodeURIComponent(elSel)}">Plano y hormigón</a></div>
     ${kpis(s)}<span class="code">Las barras longitudinales se registran en el nivel donde arrancan. Marca piezas colocadas; la longitud y el traslape medidos son opcionales.</span>${secs}`;
 }
 function filaItem(it) {

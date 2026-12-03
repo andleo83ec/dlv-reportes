@@ -14,6 +14,7 @@
     oficio: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h4"/><path d="m14.5 18.5 1.5 1.5 3-3"/>',
     ciclo: '<path d="M4 20V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
     armado: '<path d="M7 3v18M12 3v18M17 3v18"/><path d="M4 7h16M4 12h16M4 17h16"/>',
+    planos: '<path d="M4 4h12l4 4v12H4z"/><path d="M16 4v4h4"/><path d="M8 12h8M8 16h5"/>',
     hormigon: '<path d="M5 9h14l-1.5 11h-11z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/><path d="M9 14h.01M12 16h.01M15 13h.01"/>',
     costos: '<path d="M3 20h18"/><path d="M6 16V9M11 16V5M16 16v-4M21 16V8"/>',
     compras: '<path d="M3 4h2l2.4 11h11L21 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
@@ -26,7 +27,7 @@
   };
   const GRUPOS = [
     { h: "", it: [["/", "Inicio", "inicio"], ["/tablero", "Tablero", "tablero"]] },
-    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
+    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
     { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/documentos", "Documentos", "docs"]] },
     { h: "Comercial", it: [["/propuestas", "Propuestas", "propuestas", true]] }
   ];
