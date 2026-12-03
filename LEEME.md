@@ -13,6 +13,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/oficios` | Oficios numerados por obra con la plantilla DLV, redacción con Claude, firma electrónica y verificación por QR |
 | `/tablero` | Tablero gerencial de todas las obras e informe semanal en PDF |
 | `/armado` | Control de armado: acero de refuerzo por elemento, nivel y marca; registro en obra con fotos, comparación con el modelo, Excel e informe PDF |
+| `/hormigon` | Control de hormigón: metrado por elemento y fundida; volumen colocado vs. teórico, guías, asentamiento, probetas y resistencias a 7/28 días, fotos, Excel e informe PDF |
 | `/ciclo` | Inicio y cierre de obra: listas de arranque y cierre, recepción, balance final y encuesta al cliente |
 | `/costos` | Control de costos por obra: gastos reales, presupuesto meta, margen a la fecha y proyectado, caja |
 | `/personal` | Personal: trabajadores, asistencia diaria, avisos de entrada al IESS y roles de pago |
@@ -44,6 +45,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/avance_bim.sql` | Tablas del visor 3D (modelos y avance por elemento) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 
 ## Instalar como Worker (recomendado)
@@ -227,3 +229,15 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
    **Registrar nivel completo** marca de una vez todas las marcas pendientes del nivel con las piezas teóricas.
 4. La comparación es automática: completo, incompleto, exceso, traslape corto (menor al del cuadro) y longitud distinta (más de 2 %).
    **Resumen** muestra el avance por tipo y la matriz elemento × nivel en kg. **Excel** exporta la comparación y **Informe PDF** arma el informe con el panel fotográfico y firmas.
+
+## Control de hormigón (`/hormigon`)
+
+1. En Supabase → SQL Editor, ejecuta `supabase/hormigon.sql` (crea las tablas y agrega el programa al menú). Si usas `instalar_todo.sql`, ya está incluido.
+2. Como administrador, abre **Control de hormigón**, elige la obra y en **Importar base** sube el Excel de control generado desde el metrado del modelo
+   (hoja «Control»: ID, Grupo, Elemento, Eje, Tipo, Nivel, Componente, Dimensiones, f'c, Vol. teórico, Cofre, Fundida). Se puede volver a importar: las filas con el mismo ID se actualizan y los registros de obra se conservan.
+3. En obra: elige el elemento (Z09-7D, CA1-B(3-4), MU-F(1-2), CH07-7C, LOSA N+4.50…) y toca **Registrar fundida** en cada componente: fecha, volumen de las guías, planta,
+   asentamiento, códigos de probetas, observación y hasta 4 fotos. **Registrar fundida del elemento** reparte un volumen total entre los componentes pendientes (p. ej. losa y vigas).
+4. Los resultados de las probetas se agregan después con **Ensayos** (7 y 28 días). La pestaña **Ensayos** lista las probetas que ya cumplieron la edad y no tienen resultado.
+5. Alertas automáticas: sobreconsumo (más de 5 % sobre el teórico), f'c a 7 días menor al 65 % de f'c, f'c a 28 días menor a f'c y fundida sin probetas.
+   **Fundidas** muestra el avance por fundida y por grupo. **Excel** exporta el control y **Informe PDF** arma el informe con panel fotográfico y firmas.
+
