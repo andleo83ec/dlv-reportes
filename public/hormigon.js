@@ -209,7 +209,8 @@ function vistaFicha() {
       <div class="ar-items">${ni.map(filaItem).join("")}</div></div></details>`;
   }).join("");
   const grupoForm = form && form.grupo === elSel ? formHTML(null, pend) : "";
-  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(elSel)}</h1><span class="ar-sub">${esc(it0.tipo || "—")}${it0.eje && it0.eje !== "—" ? " · eje " + esc(it0.eje) : ""} · ${esc(it0.grupo || "")}</span></div></div>
+  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(elSel)}</h1><span class="ar-sub">${esc(it0.tipo || "—")}${it0.eje && it0.eje !== "—" ? " · eje " + esc(it0.eje) : ""} · ${esc(it0.grupo || "")}</span></div>
+      <a class="btn sm" href="/planos?obra=${encodeURIComponent(obraId)}&elemento=${encodeURIComponent(elSel)}">Plano y armado</a></div>
     ${kpis(s)}
     ${pend.length > 1 ? (grupoForm ? `<div class="ar-it">${grupoForm}</div>` : `<button class="btn sm" type="button" data-grupo="1">Registrar fundida del elemento (${pend.length} componentes pendientes)</button>`) : ""}
     <span class="code">Volumen colocado = suma de las guías de esa fundida. Las probetas se registran con su código; los resultados a 7 y 28 días se agregan después con «Ensayos».</span>${secs}`;

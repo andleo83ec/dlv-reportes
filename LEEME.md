@@ -13,6 +13,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/oficios` | Oficios numerados por obra con la plantilla DLV, redacción con Claude, firma electrónica y verificación por QR |
 | `/tablero` | Tablero gerencial de todas las obras e informe semanal en PDF |
 | `/armado` | Control de armado: acero de refuerzo por elemento, nivel y marca; registro en obra con fotos, comparación con el modelo, Excel e informe PDF |
+| `/planos` | Planos por elemento: láminas de despiece de cada elemento junto a su avance de armado y de hormigón, con enlaces a los dos controles |
 | `/hormigon` | Control de hormigón: metrado por elemento y fundida; volumen colocado vs. teórico, guías, asentamiento, probetas y resistencias a 7/28 días, fotos, Excel e informe PDF |
 | `/ciclo` | Inicio y cierre de obra: listas de arranque y cierre, recepción, balance final y encuesta al cliente |
 | `/costos` | Control de costos por obra: gastos reales, presupuesto meta, margen a la fecha y proyectado, caja |
@@ -45,6 +46,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/avance_bim.sql` | Tablas del visor 3D (modelos y avance por elemento) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 
@@ -249,4 +251,13 @@ responsable, observación y fotos. Cada ubicación queda con su propio registro,
    asentamiento, probetas y observación; **Borrar fundida** elimina la fundida completa y **Quitar este componente** saca uno y reparte su volumen entre los demás.
 5. Alertas automáticas: sobreconsumo (más de 5 % sobre el teórico), f'c a 7 días menor al 65 % de f'c, f'c a 28 días menor a f'c y fundida sin probetas.
    **Fundidas** muestra el avance por fundida y por grupo. **Excel** exporta el control y **Informe PDF** arma el informe con panel fotográfico y firmas.
+
+## Planos por elemento (`/planos`)
+
+1. En Supabase → SQL Editor, ejecuta `supabase/planos.sql` (o `instalar_todo.sql`).
+2. Como administrador, en **Cargar láminas** sube el PDF de láminas (por ejemplo `ARCUS_Laminas_Acero_Total.pdf`). Cada página se convierte en imagen (R2) y se guarda
+   con su título y su texto. Volver a subir un PDF con el mismo nombre reemplaza sus páginas.
+3. Cada elemento de los controles de armado y de hormigón muestra sus láminas: las que contienen su código (Z09-7D, CA1-B(3-4), MU-F(1-2)…), las de su tipo de columna
+   (CH07), las de su nivel de losa (N+4.50), la planta de cimentación y el catálogo de muros. La ficha junta el plano con el avance de armado por nivel y el de hormigón
+   por componente, con botones para abrir cada control. Desde las fichas de armado y de hormigón, **Plano y …** abre el mismo elemento aquí.
 
