@@ -1,0 +1,161 @@
+// Pruebas de /api/marcar y /api/marcar/rostro con Supabase, R2 y el servicio de rostros simulados.
+//   node --test pruebas/marcar.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as marcar from "../functions/api/marcar.js";
+import * as rostro from "../functions/api/marcar/rostro.js";
+
+const T1 = "a".repeat(32), TQ = "b".repeat(32), TX = "c".repeat(32);
+const OBRA = "11111111-1111-4111-8111-111111111111", W1 = "22222222-2222-4222-8222-222222222222", W2 = "33333333-3333-4333-8333-333333333333", AJENO = "44444444-4444-4444-8444-444444444444";
+const JPEG = new Uint8Array(3000); JPEG[0] = 0xff; JPEG[1] = 0xd8;
+
+function mundo({ rostros = null } = {}) {
+  const db = {
+    obras: [{ id: OBRA, nombre: "Obra Centro", lat: -2.8974, lng: -79.0045, radio_m: 100, activa: true, quiosco_token: TQ }],
+    trabajadores: [
+      { id: W1, nombres: "Luis Morocho", cargo: "Albañil", obra_id: OBRA, activo: true, marca_token: T1, rostro_fecha: null },
+      { id: W2, nombres: "Carlos Guamán", cargo: "Peón", obra_id: OBRA, activo: true, marca_token: null, rostro_fecha: null },
+      { id: AJENO, nombres: "De otra obra", cargo: "", obra_id: "55555555-5555-4555-8555-555555555555", activo: true, marca_token: null, rostro_fecha: null },
+    ],
+    marcaciones: [], trabajador_rostros: [],
+  };
+  const r2 = new Map(), llamadas = [];
+  const env = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_KEY: "serv",
+    FOTOS: { put: async (k, v) => { r2.set(k, v); return { size: v.length }; }, delete: async (k) => r2.delete(k) } };
+  if (rostros) { env.ROSTROS_URL = "https://rostros.test"; env.ROSTROS_CLAVE = "clave-larga-de-prueba"; }
+  const hoyEc = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+  globalThis.fetch = async (u, init = {}) => {
+    const url = new URL(u), h = init.headers || {};
+    llamadas.push({ url: u, init });
+    if (url.host === "rostros.test") {
+      assert.equal(h["X-Clave"], env.ROSTROS_CLAVE);
+      return Response.json(typeof rostros === "function" ? rostros(url.pathname, init.body ? JSON.parse(init.body) : null) : rostros);
+    }
+    if (url.pathname === "/auth/v1/user") return h.Authorization === "Bearer usuario" ? Response.json({ id: "99999999-9999-4999-8999-999999999999" }) : new Response("{}", { status: 401 });
+    const tabla = url.pathname.replace("/rest/v1/", "");
+    const servicio = h.Authorization === "Bearer serv";
+    if (!servicio && h.Authorization !== "Bearer usuario") return new Response("[]", { status: 401 });
+    const filtra = (f) => [...url.searchParams].every(([k, v]) => {
+      if (["select", "order", "on_conflict"].includes(k)) return true;
+      const [op, ...resto] = v.split("."), val = resto.join(".");
+      if (op === "eq") return String(f[k]) === val; if (op === "neq") return String(f[k]) !== val; if (op === "is") return String(f[k]) === val;
+      return true;
+    });
+    const metodo = init.method || "GET";
+    if (metodo === "GET") {
+      let filas = db[tabla].filter(filtra);
+      if (!servicio && tabla === "trabajadores") filas = filas.filter((t) => t.obra_id === OBRA);   // RLS: el usuario solo ve su obra
+      return Response.json(filas);
+    }
+    if (metodo === "POST") {
+      const f = JSON.parse(init.body);
+      if (tabla === "marcaciones") { Object.assign(f, { id: crypto.randomUUID(), momento: new Date().toISOString(), fecha: hoyEc() }); db.marcaciones.push(f); return Response.json([f]); }
+      db[tabla] = db[tabla].filter((x) => x.trabajador_id !== f.trabajador_id).concat(f); return new Response(null, { status: 201 });
+    }
+    if (metodo === "PATCH") { for (const f of db[tabla].filter(filtra)) Object.assign(f, JSON.parse(init.body)); return new Response(null, { status: 204 }); }
+    if (metodo === "DELETE") { db[tabla] = db[tabla].filter((f) => !filtra(f)); return new Response(null, { status: 204 }); }
+  };
+  return { db, r2, env, llamadas };
+}
+const pide = (metodo, token, query = "", cuerpo, tipo = "image/jpeg") =>
+  new Request("https://dlv.test/api/marcar" + query, { method: metodo, headers: { "X-Marca-Token": token, ...(cuerpo ? { "Content-Type": tipo } : {}) }, body: cuerpo });
+const EN_OBRA = "?lat=-2.897500&lng=-79.004500&acc=10", LEJOS = "?lat=-2.915400&lng=-79.004500&acc=10";
+
+test("enlace inválido o desconocido", async () => {
+  const { env } = mundo();
+  assert.equal((await marcar.onRequestGet({ request: pide("GET", "no"), env })).status, 404);
+  assert.equal((await marcar.onRequestGet({ request: pide("GET", TX), env })).status, 404);
+});
+test("sin la clave de servicio avisa qué falta", async () => {
+  const { env } = mundo(); delete env.SUPABASE_SERVICE_KEY;
+  const r = await marcar.onRequestGet({ request: pide("GET", T1), env });
+  assert.equal(r.status, 500); assert.match((await r.json()).error, /SUPABASE_SERVICE_KEY/);
+});
+test("enlace personal: contexto y entrada dentro de la zona", async () => {
+  const { env, db, r2 } = mundo();
+  const c = await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json();
+  assert.equal(c.modo, "celular"); assert.equal(c.trabajadores.length, 1); assert.equal(c.trabajadores[0].siguiente, "entrada"); assert.equal(c.rostros, false);
+  const r = await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env });
+  const d = await r.json();
+  assert.equal(r.status, 200); assert.equal(d.tipo, "entrada"); assert.equal(d.estado, "ok"); assert.equal(d.fuera_zona, false); assert.ok(d.distancia_m < 20);
+  const m = db.marcaciones[0];
+  assert.equal(m.modo, "celular"); assert.equal(m.rostro_ok, null); assert.ok(m.foto_key.startsWith(`obras/${OBRA}/marcaciones/`)); assert.ok(r2.has(m.foto_key));
+});
+test("no deja marcar dos veces seguidas y luego toca la salida", async () => {
+  const { env, db } = mundo();
+  await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env });
+  const r = await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env });
+  assert.equal(r.status, 429); assert.equal(db.marcaciones.length, 1);
+  db.marcaciones[0].momento = new Date(Date.now() - 4 * 3600000).toISOString();
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.tipo, "salida");
+});
+test("fuera de la zona o sin GPS queda para revisar", async () => {
+  let { env, db } = mundo();
+  let d = await (await marcar.onRequestPost({ request: pide("POST", T1, LEJOS, JPEG), env })).json();
+  assert.equal(d.estado, "revisar"); assert.equal(d.fuera_zona, true); assert.ok(d.distancia_m > 1900 && d.distancia_m < 2100); assert.match(db.marcaciones[0].motivo, /Fuera de la zona/);
+  ({ env, db } = mundo());
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, "", JPEG), env })).json();
+  assert.equal(d.estado, "revisar"); assert.deepEqual(d.motivos, ["Sin ubicación"]); assert.equal(db.marcaciones[0].lat, null);
+});
+test("la imprecisión del GPS da tolerancia, hasta 50 m", async () => {
+  const { env } = mundo();   // ~133 m al norte del centro, radio 100
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, "?lat=-2.896200&lng=-79.004500&acc=40", JPEG), env })).json();
+  assert.equal(d.fuera_zona, false);
+  const { env: e2 } = mundo();
+  const d2 = await (await marcar.onRequestPost({ request: pide("POST", T1, "?lat=-2.896200&lng=-79.004500&acc=5", JPEG), env: e2 })).json();
+  assert.equal(d2.fuera_zona, true);
+});
+test("quiosco: lista de la obra, marca sin GPS y rechaza a quien no es de la obra", async () => {
+  const { env, db } = mundo();
+  const c = await (await marcar.onRequestGet({ request: pide("GET", TQ), env })).json();
+  assert.equal(c.modo, "quiosco"); assert.deepEqual(c.trabajadores.map((t) => t.nombre), ["Luis Morocho", "Carlos Guamán"]);
+  assert.equal((await marcar.onRequestPost({ request: pide("POST", TQ, "?trabajador=" + AJENO, JPEG), env })).status, 400);
+  assert.equal((await marcar.onRequestPost({ request: pide("POST", TQ, "", JPEG), env })).status, 400);
+  const d = await (await marcar.onRequestPost({ request: pide("POST", TQ, "?trabajador=" + W2, JPEG), env })).json();
+  assert.equal(d.estado, "ok"); assert.equal(d.nombre, "Carlos Guamán"); assert.equal(db.marcaciones[0].modo, "quiosco");
+  const c2 = await (await marcar.onRequestGet({ request: pide("GET", TQ), env })).json();
+  assert.equal(c2.trabajadores.find((t) => t.id === W2).siguiente, "salida"); assert.equal(c2.trabajadores.find((t) => t.id === W1).siguiente, "entrada");
+});
+test("solo acepta fotos JPEG", async () => {
+  const { env, db } = mundo();
+  assert.equal((await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG, "image/png"), env })).status, 415);
+  assert.equal((await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, new Uint8Array(3000)), env })).status, 415);
+  assert.equal(db.marcaciones.length, 0);
+});
+test("trabajador dado de baja u obra cerrada no marcan", async () => {
+  let { env, db } = mundo(); db.trabajadores[0].activo = false;
+  assert.equal((await marcar.onRequestGet({ request: pide("GET", T1), env })).status, 403);
+  ({ env, db } = mundo()); db.obras[0].activa = false;
+  assert.equal((await marcar.onRequestGet({ request: pide("GET", TQ), env })).status, 403);
+});
+test("rostro: registrar, comparar y borrar", async () => {
+  const servicio = (ruta, cuerpo) => ruta === "/salud" ? { ok: true, motor: "sface", yolo: false, epp: false }
+    : { caras: 1, vector: [0.1, 0.2], score: cuerpo.vector ? 0.21 : null, coincide: cuerpo.vector ? false : null, personas: null, epp: null, motor: "sface" };
+  const { env, db, r2 } = mundo({ rostros: servicio });
+  const pr = (metodo, auth, q = "", cuerpo) => new Request("https://dlv.test/api/marcar/rostro" + q, { method: metodo, headers: { ...(auth ? { Authorization: "Bearer " + auth } : {}), ...(cuerpo ? { "Content-Type": "image/jpeg" } : {}) }, body: cuerpo });
+  assert.equal((await rostro.onRequestGet({ request: pr("GET", ""), env })).status, 401);
+  assert.deepEqual(await (await rostro.onRequestGet({ request: pr("GET", "usuario"), env })).json(), { configurado: true, responde: true, motor: "sface", yolo: false, epp: false });
+  assert.equal((await rostro.onRequestPost({ request: pr("POST", "usuario", "?trabajador=" + AJENO, JPEG), env })).status, 403);
+  const r = await rostro.onRequestPost({ request: pr("POST", "usuario", "?trabajador=" + W1, JPEG), env });
+  assert.equal(r.status, 200); assert.deepEqual(db.trabajador_rostros[0].vector, [0.1, 0.2]); assert.ok(db.trabajadores[0].rostro_fecha); assert.ok(r2.has(`obras/${OBRA}/rostros/${W1}.jpg`));
+  // la selfie no coincide con el rostro registrado -> revisar
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.estado, "revisar"); assert.equal(d.rostro_ok, false); assert.equal(db.marcaciones[0].rostro_score, 0.21);
+  // quien no tiene rostro registrado marca sin comparar
+  const d2 = await (await marcar.onRequestPost({ request: pide("POST", TQ, "?trabajador=" + W2, JPEG), env })).json();
+  assert.equal(d2.estado, "ok"); assert.equal(d2.rostro_ok, null);
+  assert.equal((await rostro.onRequestDelete({ request: pr("DELETE", "usuario", "?trabajador=" + W1), env })).status, 200);
+  assert.equal(db.trabajador_rostros.length, 0); assert.equal(db.trabajadores[0].rostro_fecha, null); assert.ok(!r2.has(`obras/${OBRA}/rostros/${W1}.jpg`));
+});
+test("si el servicio de rostros no responde, la marcación se guarda igual", async () => {
+  const { env, db } = mundo({ rostros: () => { throw new Error("caído"); } });
+  db.trabajadores[0].rostro_fecha = "2026-12-01T00:00:00Z"; db.trabajador_rostros.push({ trabajador_id: W1, vector: [1] });
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.ok, true); assert.equal(d.estado, "ok"); assert.equal(d.rostro_ok, null);
+});
+test("selfie sin cara queda para revisar", async () => {
+  const { env } = mundo({ rostros: { caras: 0, vector: null, score: null, coincide: null } });
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.deepEqual(d.motivos, ["No se ve una cara en la selfie"]);
+});

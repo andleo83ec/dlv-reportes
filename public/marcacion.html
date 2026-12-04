@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Marcación · DLV</title>
+<meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DLV">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/planillas.css">
+<link rel="stylesheet" href="/subcontratos.css">
+<link rel="stylesheet" href="/marcacion.css?v=202612041400">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link rel="stylesheet" href="/tema.css?v=202611232322">
+<script src="/nav.js?v=202612041400"></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top" id="top" hidden>
+    <div class="brand">
+      <div class="logo"><b>DLV</b><span>Marcación de asistencia</span></div>
+      <div class="user"><a class="btn sm" href="/">Menú DLV</a><span id="quien"></span></div>
+    </div>
+    <div class="obra-row">
+      <label class="fld" for="obraSel"><span>Obra</span><select id="obraSel"><option value="">Cargando obras…</option></select></label>
+    </div>
+  </header>
+  <main id="main"><div class="empty">Cargando…</div></main>
+</div>
+<input type="file" id="fotoReg" accept="image/*" class="vh" tabindex="-1" aria-label="Foto de registro">
+<div class="visor" id="visor" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<script src="/marcacion.js?v=202612041400"></script>
+</body>
+</html>

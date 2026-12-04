@@ -261,3 +261,28 @@ responsable, observación y fotos. Cada ubicación queda con su propio registro,
    (CH07), las de su nivel de losa (N+4.50), la planta de cimentación y el catálogo de muros. La ficha junta el plano con el avance de armado por nivel y el de hormigón
    por componente, con botones para abrir cada control. Desde las fichas de armado y de hormigón, **Plano y …** abre el mismo elemento aquí.
 
+
+## Marcación de asistencia (`/marcacion` y `/marcar`)
+
+Cada trabajador marca su entrada y su salida con una selfie. Hay dos formas, y las dos llegan al mismo panel:
+
+- **Quiosco:** un teléfono o tablet fijo en la obra. El trabajador toca su nombre y se toma la selfie.
+- **Enlace personal:** para quien no pasa por el quiosco. Marca desde su celular y queda registrada su ubicación.
+
+La hora la pone el servidor, no el teléfono. Nadie necesita usuario ni contraseña para marcar: el permiso es el enlace.
+
+1. En Supabase → SQL Editor, ejecuta `supabase/marcacion.sql` (después de `personal.sql`). Agrega el programa al menú.
+2. En Cloudflare → `dlv-plataforma` → Settings → Variables and Secrets, agrega el secreto **`SUPABASE_SERVICE_KEY`** (Supabase → Project Settings → API → `service_role`). Sin este secreto la pantalla de marcar avisa que falta.
+3. En **Marcación → Zona y quiosco** (administrador): escribe las coordenadas del centro de la obra y el radio, o párate en la obra y usa «Usar mi ubicación actual». Crea el enlace del quiosco y ábrelo en el equipo que se queda en la obra.
+4. En **Marcación → Enlaces y rostros**: crea el enlace de cada trabajador que marcará desde su celular y envíalo por WhatsApp (usa el teléfono de su ficha). «Renovar» anula el enlace anterior, por ejemplo si cambió de teléfono.
+5. **Día:** entradas, salidas, horas y selfies de cada trabajador. Quedan **por revisar** las marcaciones fuera de la zona, sin ubicación, sin cara visible o con un rostro que no coincide; el residente las aprueba o las anula. «Agregar a mano» corrige un olvido y queda identificada como manual.
+6. **Pasar a asistencia** llena la asistencia diaria de Personal: presente con 6 horas o más, medio día entre 2 y 6. No cambia a quien ya tenga asistencia tomada ni toca las horas extra. Desde ahí sigue igual el rol de pagos.
+
+**Comparación de rostro (opcional).** Sin configurar nada más, la selfie se guarda como evidencia y no se compara. Para compararla automáticamente hay que publicar el servicio de la carpeta `servicio-rostros/` (pasos en su `README.md`) y agregar en Cloudflare los secretos **`ROSTROS_URL`** y **`ROSTROS_CLAVE`**. Después, en «Enlaces y rostros», se toma la foto de registro de cada trabajador.
+
+Notas:
+
+- **Zona:** se marca fuera de zona cuando la distancia supera el radio más la imprecisión del GPS (hasta 50 m). Una marcación fuera de zona no se bloquea: se guarda y queda por revisar.
+- **Datos personales:** la foto, la ubicación y el rostro son datos personales; el rostro es un dato biométrico. Conviene que cada trabajador firme un consentimiento antes de registrar su rostro. «Borrar rostro» elimina la foto de registro y su vector.
+- **Sin señal:** si no hay conexión, la pantalla guarda la selfie y deja reintentar, pero no marca sin red.
+- Pruebas del servidor: `node --test pruebas/marcar.test.mjs`.
