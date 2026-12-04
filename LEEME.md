@@ -308,6 +308,15 @@ Al subir el archivo se muestra qué se va a crear, actualizar y qué filas tiene
 
 Sin horario asignado se cuentan las horas entre entrada y salida, como antes. La tolerancia, el mínimo y el tramo de hora extra se configuran en cada plantilla.
 
+### Reportes por semana y por mes
+
+En **Marcación → Reportes** se elige el tipo, el período (semana o mes) y, si se quiere, un solo trabajador. Cada reporte se descarga en PDF y en Excel.
+
+- **General:** todo lo marcado. Resumen por trabajador (días trabajados, faltas, atrasos, horas normales, horas extra aprobadas y total) y el detalle día por día con entrada, salida y observaciones.
+- **Jornada ordinaria:** solo los días laborables del horario de cada trabajador y las horas dentro de ese horario. No incluye horas extra ni días no laborables trabajados, aunque los haya. En PDF sale una hoja por trabajador, con espacio para firmas. Quien no tiene horario asignado no sale, porque no se sabe cuáles son sus días laborables.
+
+No cuentan como falta los días futuros, los anteriores a la primera marcación de la obra, ni los que están fuera de las fechas de ingreso y salida del trabajador.
+
 ### App Android «Marcar DLV» (`app-marcar/`)
 
 Es la misma pantalla `/marcar` dentro de una app. Los cambios de esa pantalla no necesitan una app nueva. Añade:
