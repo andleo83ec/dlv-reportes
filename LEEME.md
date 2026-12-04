@@ -299,6 +299,13 @@ Con horario asignado, el panel del día cuenta así:
 - **Hora extra:** lo trabajado después de la hora de salida, a partir del mínimo configurado (30 minutos) y redondeado hacia abajo en tramos (30 minutos). Queda **por aprobar**: el residente o el administrador puede cambiar las horas antes de aprobarlas. En un día no laborable, todo lo trabajado es hora extra por aprobar.
 - **Pasar a asistencia:** presente si cumplió el 75 % de la jornada, medio día entre el 30 % y el 75 %, y pasa las horas extra aprobadas al rol de pagos. Los días no laborables no se pasan.
 
+**Cargar desde Excel.** En Horarios, «Descargar plantilla» entrega un archivo con los trabajadores de la obra y los días del mes elegido en la pestaña Día. Tiene dos hojas:
+
+- **Trabajadores:** Cédula, Nombres, Cargo, Teléfono, Obra, Horario y Jornal. Si la cédula ya existe se actualizan sus datos; si no, se crea el trabajador (necesita Nombres y Obra). Las celdas vacías no cambian nada.
+- **Turnos:** una fila por trabajador y una columna por fecha, para turnos que cambian de un día a otro. En cada celda va el nombre de un horario, unas horas como `07:00-16:00` (o `07:00-16:00/60` con el almuerzo), `Libre`, o `Fijo` para volver al horario fijo. El turno de una fecha manda sobre el horario fijo.
+
+Al subir el archivo se muestra qué se va a crear, actualizar y qué filas tienen problemas; nada se guarda hasta confirmar. Los turnos no cruzan la medianoche: la salida debe ser el mismo día que la entrada.
+
 Sin horario asignado se cuentan las horas entre entrada y salida, como antes. La tolerancia, el mínimo y el tramo de hora extra se configuran en cada plantilla.
 
 ### App Android «Marcar DLV» (`app-marcar/`)

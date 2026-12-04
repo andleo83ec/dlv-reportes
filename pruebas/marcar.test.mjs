@@ -19,7 +19,7 @@ function mundo({ rostros = null } = {}) {
       { id: W2, nombres: "Carlos Guamán", cargo: "Peón", obra_id: OBRA, activo: true, marca_token: null, rostro_fecha: null },
       { id: AJENO, nombres: "De otra obra", cargo: "", obra_id: "55555555-5555-4555-8555-555555555555", activo: true, marca_token: null, rostro_fecha: null },
     ],
-    marcaciones: [], trabajador_rostros: [], horarios: [], avisos: [],
+    marcaciones: [], trabajador_rostros: [], horarios: [], turnos: [], avisos: [],
     perfiles: [{ id: "aaaaaaaa-0000-4000-8000-000000000001", rol: "admin" }, { id: "aaaaaaaa-0000-4000-8000-000000000002", rol: "residente" }, { id: "aaaaaaaa-0000-4000-8000-000000000003", rol: "residente" }],
     obra_miembros: [{ obra_id: OBRA, user_id: "aaaaaaaa-0000-4000-8000-000000000002" }],
     push_suscripciones: [{ user_id: "aaaaaaaa-0000-4000-8000-000000000001", endpoint: "https://push.test/a", p256dh: P256, auth: "AAAAAAAAAAAAAAAAAAAAAA" }, { user_id: "aaaaaaaa-0000-4000-8000-000000000003", endpoint: "https://push.test/ajeno", p256dh: P256, auth: "AAAAAAAAAAAAAAAAAAAAAA" }],
@@ -234,4 +234,25 @@ test("dentro de la tolerancia o antes de la hora no hay atraso ni aviso", async 
     const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
     assert.equal(d.atraso_min, null); assert.equal(pushes.length, 0); assert.equal(db.avisos.length, 0);
   }
+});
+
+test("turno de la fecha manda sobre el horario fijo: día libre, horas escritas y otra plantilla", async (t) => {
+  if (cruzaMedianoche(20) || cruzaMedianoche(-60)) return t.skip("cerca de la medianoche");
+  const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), hhmm = (min) => horarioRelativo(min).dias[1].e;
+  // horario fijo con 20 min de atraso, pero hoy tiene turno libre -> sin atraso
+  let { env, db } = mundo(); let h = horarioRelativo(20); db.horarios.push(h); db.trabajadores[0].horario_id = h.id;
+  db.turnos.push({ trabajador_id: W1, fecha: hoy, libre: true, horario_id: null, e: null, s: null, alm: 0 });
+  let d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.atraso_min, null);
+  assert.equal((await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json()).trabajadores[0].horario, null);
+  // sin horario fijo, con turno de horas escritas que empezó hace 15 min -> atraso
+  ({ env, db } = mundo()); db.turnos.push({ trabajador_id: W1, fecha: hoy, libre: false, horario_id: null, e: hhmm(15), s: "23:59", alm: 0 });
+  assert.equal((await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json()).trabajadores[0].horario.e, hhmm(15));
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.ok(d.atraso_min >= 15 && d.atraso_min <= 16);
+  // horario fijo atrasado, pero el turno de hoy es otra plantilla que empieza en una hora -> sin atraso
+  ({ env, db } = mundo()); h = horarioRelativo(20); const tarde = { ...horarioRelativo(-60), id: "88888888-8888-4888-8888-888888888888" };
+  db.horarios.push(h, tarde); db.trabajadores[0].horario_id = h.id; db.turnos.push({ trabajador_id: W1, fecha: hoy, libre: false, horario_id: tarde.id, e: null, s: null, alm: 0 });
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.atraso_min, null);
 });

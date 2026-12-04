@@ -2266,3 +2266,25 @@ drop policy if exists mextras_todo on public.marcacion_extras;
 create policy mextras_todo on public.marcacion_extras for all to authenticated
   using (public.es_admin() or public.es_miembro(obra_id)) with check (public.es_admin() or public.es_miembro(obra_id));
 revoke all on public.marcacion_extras from anon;
+
+-- Turnos: horario de un trabajador en una fecha concreta (turnos rotativos). Manda sobre su horario fijo.
+-- Se cargan desde Excel en Marcación → Horarios. Un turno es: una plantilla de horario, unas horas escritas, o día libre.
+create table if not exists public.turnos (
+  trabajador_id uuid not null references public.trabajadores(id) on delete cascade,
+  fecha         date not null,
+  obra_id       uuid not null references public.obras(id) on delete cascade,
+  horario_id    uuid references public.horarios(id) on delete cascade,   -- plantilla que rige ese día
+  e             text,                                                    -- o entrada y salida escritas (HH:MM)
+  s             text,
+  alm           int not null default 0,
+  libre         boolean not null default false,                          -- o día libre
+  creado_por    uuid references public.perfiles(id) default auth.uid(),
+  creado        timestamptz not null default now(),
+  primary key (trabajador_id, fecha)
+);
+create index if not exists turnos_obra_fecha on public.turnos (obra_id, fecha);
+alter table public.turnos enable row level security;
+drop policy if exists turnos_todo on public.turnos;
+create policy turnos_todo on public.turnos for all to authenticated
+  using (public.es_admin() or public.es_miembro(obra_id)) with check (public.es_admin() or public.es_miembro(obra_id));
+revoke all on public.turnos from anon;

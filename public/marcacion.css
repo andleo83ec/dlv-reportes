@@ -62,3 +62,4 @@
 .dia.cab{font-size:.75rem;color:var(--muted)}
 .dia.cab span:first-child{visibility:hidden}
 @media (max-width:560px){.dia{grid-template-columns:1fr 1fr 76px}.dia .chk,.dia.cab span:first-child{grid-column:1/-1}.dia.cab span:first-child{display:none}.dia:not(.cab){padding-top:6px;border-top:1px solid var(--line)}}
+.errs{margin:0;padding-left:18px;font-size:.84rem;color:var(--bad);display:flex;flex-direction:column;gap:3px}

@@ -11,7 +11,7 @@
 // Las dos llamadas llevan el encabezado  X-Marca-Token: <enlace>
 // La hora la pone el servidor. La selfie se guarda en R2 y, si el servicio de rostros está configurado, se compara con la foto de registro.
 import { err, json, faltaConfig, sb, metros, numero, base64, leerFoto, hayRostros, rostros, resolver, ultimasDeHoy, siguiente, fechaEc, UUID,
-  leerHorarios, horarioDelDia, minutosEc, aMin, avisarAtraso } from "../../lib/marcacion.js";
+  leerHorarios, leerTurnos, resolverDia, minutosEc, aMin, avisarAtraso } from "../../lib/marcacion.js";
 import { clavesVapid, enviarUno } from "./push.js";
 
 // Envía una notificación a una lista de celulares suscritos
@@ -41,8 +41,9 @@ export async function onRequestGet({ request, env }) {
   if (res) return res;
   const uno = ctx.modo === "celular" ? ctx.trabajadores[0].id : "";
   const u = await ultimasDeHoy(env, ctx.obra.id, uno);
-  const hs = await leerHorarios(env, ctx.trabajadores.map((t) => t.horario_id)), hoy = fechaEc();
-  const horarioHoy = (t) => { const d = horarioDelDia(hs[t.horario_id], hoy); return d ? { e: d.e, s: d.s } : null; };
+  const hoy = fechaEc(), ts = await leerTurnos(env, hoy, ctx.trabajadores.map((t) => t.id));
+  const hs = await leerHorarios(env, [...ctx.trabajadores.map((t) => t.horario_id), ...Object.values(ts).map((t) => t.horario_id)]);
+  const horarioHoy = (t) => { const r = resolverDia(hs, t.horario_id, ts[t.id], hoy); return r && r.d ? { e: r.d.e, s: r.d.s } : null; };
   const ficha = (t) => ({ id: t.id, nombre: t.nombres, cargo: t.cargo || "", ultima: u[t.id] || null, siguiente: siguiente(u[t.id]), rostro: !!t.rostro_fecha, horario: horarioHoy(t) });
   return json({
     modo: ctx.modo, ahora: new Date().toISOString(), rostros: hayRostros(env),
@@ -114,9 +115,10 @@ export async function onRequestPost({ request, env, waitUntil }) {
 
   // Atraso: solo la primera entrada del día, contra el horario asignado al trabajador
   let tarde = null;
-  if (tipo === "entrada" && trab.horario_id && !previas.some((m) => m.tipo === "entrada")) {
-    const h = (await leerHorarios(env, [trab.horario_id]))[trab.horario_id], d = horarioDelDia(h, fechaEc(momento));
-    if (d) { const min = minutosEc(momento) - aMin(d.e); if (min > (h.tolerancia_min ?? 5)) tarde = min; }
+  if (tipo === "entrada" && !previas.some((m) => m.tipo === "entrada")) {
+    const dia = fechaEc(momento), turno = (await leerTurnos(env, dia, [trab.id]))[trab.id];
+    const r = resolverDia(await leerHorarios(env, [trab.horario_id, turno && turno.horario_id]), trab.horario_id, turno, dia);
+    if (r && r.d) { const min = minutosEc(momento) - aMin(r.d.e); if (min > r.tolerancia) tarde = min; }
   }
 
   const motivos = [];

@@ -15,8 +15,9 @@
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/planillas.css">
 <link rel="stylesheet" href="/subcontratos.css">
-<link rel="stylesheet" href="/marcacion.css?v=202612041830">
+<link rel="stylesheet" href="/marcacion.css?v=202612041900">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="/tema.css?v=202611232322">
 <script src="/nav.js?v=202612041400"></script>
 </head>
@@ -33,9 +34,10 @@
   </header>
   <main id="main"><div class="empty">Cargando…</div></main>
 </div>
+<input type="file" id="xls" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="vh" tabindex="-1" aria-label="Archivo de Excel">
 <input type="file" id="fotoReg" accept="image/*" class="vh" tabindex="-1" aria-label="Foto de registro">
 <div class="visor" id="visor" hidden></div>
 <div class="toast" id="toast" hidden></div>
-<script src="/marcacion.js?v=202612041830"></script>
+<script src="/marcacion.js?v=202612041900"></script>
 </body>
 </html>
