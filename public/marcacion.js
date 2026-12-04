@@ -23,6 +23,7 @@ const H_PRESENTE = 6, H_MEDIO = 2;
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let trabs = [], marcas = [], horarios = [], extras = [], turnos = [], imp = null, sinTablas = false, tab = "dia", fecha = hoy(), servicio = null;
+let rp = { tipo: "general", periodo: "semana", ref: "", trab: "", datos: null, cargando: false };   // reportes
 let edH = null;      // plantilla de horario que se está editando ({ id?, ... }) o null
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], DIAS_C = ["L", "M", "X", "J", "V", "S", "D"];
 const diaSemana = (f) => ((new Date(f + "T12:00:00Z").getUTCDay() + 6) % 7) + 1;
@@ -42,7 +43,7 @@ async function cargarObra() {
   trabs = []; marcas = []; sinTablas = false;
   if (obraId) {
     const [a, b, c, d, e] = await Promise.all([
-      sb.from("trabajadores").select("id,cedula,nombres,cargo,telefono,jornal,obra_id,activo,marca_token,rostro_fecha,horario_id").eq("obra_id", obraId).order("nombres"),
+      sb.from("trabajadores").select("id,cedula,nombres,cargo,telefono,jornal,obra_id,activo,marca_token,rostro_fecha,horario_id,ingreso,salida,creado").eq("obra_id", obraId).order("nombres"),
       sb.from("marcaciones").select("*").eq("obra_id", obraId).eq("fecha", fecha).order("momento"),
       sb.from("horarios").select("*").order("nombre"),
       sb.from("marcacion_extras").select("*").eq("obra_id", obraId).eq("fecha", fecha),
@@ -85,8 +86,8 @@ function filas() {
 // Lo trabajado contra el horario asignado. Llegar antes de la hora no suma; después de la salida es hora extra por aprobar.
 // Día que rige para el trabajador: su turno de la fecha (cargado por Excel) manda sobre su horario fijo
 const REGLAS = { tolerancia_min: 5, extra_desde_min: 30, extra_redondeo_min: 30 };
-function diaEfectivo(t) {
-  const base = horarios.find((h) => h.id === t.horario_id) || null, tu = turnos.find((x) => x.trabajador_id === t.id), dow = String(diaSemana(fecha));
+function diaEfectivo(t, f = fecha, tus = turnos) {
+  const base = horarios.find((h) => h.id === t.horario_id) || null, tu = tus.find((x) => x.trabajador_id === t.id && x.fecha === f), dow = String(diaSemana(f));
   if (tu) {
     if (tu.libre) return { reglas: base || REGLAS, d: null, nombre: "Turno libre", turno: true };
     if (tu.e && tu.s) return { reglas: base || REGLAS, d: { e: tu.e, s: tu.s, alm: tu.alm || 0 }, nombre: "Turno", turno: true };
@@ -95,8 +96,8 @@ function diaEfectivo(t) {
   }
   return base ? { reglas: base, d: (base.dias && base.dias[dow]) || null, nombre: base.nombre, turno: false } : null;
 }
-function jornada(f) {
-  const ef = diaEfectivo(f.t);
+function jornada(f, dia = fecha, tus = turnos) {
+  const ef = diaEfectivo(f.t, dia, tus);
   if (!ef) return null;
   const h = ef.reglas, d = ef.d;
   const tramos = []; let ent = null, primera = null, ultimaSalida = null;
@@ -108,7 +109,7 @@ function jornada(f) {
     const min = tramos.reduce((s, [a, b]) => s + (b - a), 0) / 60000;
     return { h, nombre: ef.nombre, turno: ef.turno, laborable: false, normal: 0, programadas: 0, extra: redondea(min), atraso: 0, antes: 0 };
   }
-  const E = enMs(fecha, d.e), S = enMs(fecha, d.s), alm = Math.max(0, +d.alm || 0);
+  const E = enMs(dia, d.e), S = enMs(dia, d.s), alm = Math.max(0, +d.alm || 0);
   let bruto = 0, despues = 0;
   for (const [a, b] of tramos) { bruto += Math.max(0, Math.min(b, S) - Math.max(a, E)); despues += Math.max(0, b - Math.max(a, S)); }
   bruto /= 60000; despues /= 60000;
@@ -127,8 +128,8 @@ function render() {
   if (sinTablas) { m.innerHTML = `<div class="empty"><b>Falta activar el módulo de marcación.</b><span>Ejecuta <b>supabase/marcacion.sql</b> en Supabase → SQL Editor y recarga. Antes debe estar activo <b>Personal</b>.</span></div>`; return; }
   const y = window.scrollY;
   m.innerHTML = `
-  <div class="segtabs cuatro" role="tablist">${[["dia", "Día"], ["horarios", "Horarios"], ["enlaces", "Enlaces"], ["zona", "Zona"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
-  ${tab === "dia" ? htmlDia() : tab === "horarios" ? htmlHorarios() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
+  <div class="segtabs cinco" role="tablist">${[["dia", "Día"], ["horarios", "Horarios"], ["reportes", "Reportes"], ["enlaces", "Enlaces"], ["zona", "Zona"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
+  ${tab === "dia" ? htmlDia() : tab === "horarios" ? htmlHorarios() : tab === "reportes" ? htmlReportes() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
   window.scrollTo(0, y);
   if (tab === "dia") bajarFotos();
 }
@@ -331,6 +332,175 @@ function reducir(file, max, q) {
   });
 }
 
+/* ---------- reportes por semana y por mes ---------- */
+const hDec = (min) => Math.round((min / 60) * 100) / 100;
+function rangoReporte() {
+  const ref = rp.ref || fecha;
+  if (rp.periodo === "mes") { const [y, m] = ref.split("-").map(Number); return { desde: ref.slice(0, 8) + "01", hasta: ref.slice(0, 8) + pad2(new Date(Date.UTC(y, m, 0)).getUTCDate()) }; }
+  const lunes = sumar(ref, 1 - diaSemana(ref)); return { desde: lunes, hasta: sumar(lunes, 6) };
+}
+const txtRango = (r) => fCortaF(r.desde) + " al " + fCortaF(r.hasta);
+const fCortaF = (f) => f.slice(8) + "/" + f.slice(5, 7) + "/" + f.slice(0, 4);
+async function cargarReporte() {
+  if (!obraId) return;
+  const r = rangoReporte(); rp.cargando = true; render();
+  const [m, tu, x, p] = await Promise.all([
+    sb.from("marcaciones").select("*").eq("obra_id", obraId).gte("fecha", r.desde).lte("fecha", r.hasta).order("momento"),
+    sb.from("turnos").select("*").eq("obra_id", obraId).gte("fecha", r.desde).lte("fecha", r.hasta),
+    sb.from("marcacion_extras").select("*").eq("obra_id", obraId).gte("fecha", r.desde).lte("fecha", r.hasta),
+    sb.from("marcaciones").select("fecha").eq("obra_id", obraId).order("fecha").limit(1),      // desde cuándo se marca en esta obra
+  ]);
+  rp.cargando = false;
+  rp.datos = m.error || tu.error || x.error ? null : { ...r, marcas: m.data || [], turnos: tu.data || [], extras: x.data || [], inicio: (p.data && p.data[0] && p.data[0].fecha) || hoy() };
+  if (!rp.datos) toast("No se pudo leer el período.");
+  render();
+}
+// Un renglón por trabajador con sus días del período. No cuentan como falta los días futuros, los anteriores
+// a la primera marcación de la obra, ni los que están fuera de las fechas de ingreso y salida del trabajador.
+function calcReporte() {
+  const D = rp.datos, fechas = [], hy = hoy();
+  for (let f = D.desde; f <= D.hasta; f = sumar(f, 1)) fechas.push(f);
+  const porTD = {}; for (const m of D.marcas) (porTD[m.trabajador_id + "|" + m.fecha] = porTD[m.trabajador_id + "|" + m.fecha] || []).push(m);
+  const conMarca = new Set(D.marcas.map((m) => m.trabajador_id));
+  const lista = trabs.filter((t) => t.obra_id === obraId && (t.activo || conMarca.has(t.id))).sort((a, b) => a.nombres.localeCompare(b.nombres, "es"));
+  return lista.map((t) => {
+    const alta = t.ingreso || (t.creado ? ymdEc(t.creado) : ""), baja = t.salida || "";
+    const dias = fechas.filter((f) => (!alta || f >= alta) && (!baja || f <= baja)).map((f) => {
+      const l = porTD[t.id + "|" + f] || [], val = l.filter((m) => m.estado !== "anulada"), j = jornada({ t, l }, f, D.turnos);
+      const ent = val.find((m) => m.tipo === "entrada"), sal = [...val].reverse().find((m) => m.tipo === "salida"), x = D.extras.find((e) => e.trabajador_id === t.id && e.fecha === f);
+      let bruto = 0, e0 = null; for (const m of val) { const ms = new Date(m.momento).getTime(); if (m.tipo === "entrada") e0 = ms; else if (e0 !== null) { bruto += ms - e0; e0 = null; } }
+      const d = { fecha: f, lab: j ? j.laborable : null, horario: j && j.laborable ? j.d.e + "–" + j.d.s : j ? "Libre" : "", prog: j ? j.programadas : 0, ent: ent ? ent.momento : null, sal: sal ? sal.momento : null,
+        normal: j ? j.normal : bruto / 60000, exCalc: j ? j.extra : 0, exApr: x ? +x.horas * 60 : 0, atraso: j ? j.atraso : 0, antes: j ? j.antes : 0, marco: val.length > 0, abierta: e0 !== null };
+      d.sinRegistro = f < D.inicio;      // la obra todavía no usaba la marcación
+      d.falta = d.lab === true && !d.marco && f < hy && !d.sinRegistro;
+      d.obs = [d.falta ? "Falta" : "", d.atraso ? "Atraso " + d.atraso + " min" : "", d.antes ? "Salió " + d.antes + " min antes" : "", d.abierta && f < hy ? "Sin marcar salida" : "", d.lab === false && d.marco ? "Día no laborable" : ""].filter(Boolean).join(" · ");
+      return d;
+    });
+    const s = (k) => dias.reduce((a, d) => a + (d[k] || 0), 0), lab = dias.filter((d) => d.lab === true);
+    return { t, dias, sinHorario: dias.every((d) => d.lab === null), tot: { laborables: lab.length, trabajados: dias.filter((d) => d.marco).length, faltas: dias.filter((d) => d.falta).length, atrasos: dias.filter((d) => d.atraso).length, minAtraso: s("atraso"),
+      normal: s("normal"), exApr: s("exApr"), exPend: dias.reduce((a, d) => a + (d.exApr ? 0 : d.exCalc), 0), asistidos: lab.filter((d) => d.marco).length, ordinarias: lab.reduce((a, d) => a + d.normal, 0), programadas: lab.reduce((a, d) => a + d.prog, 0) } };
+  });
+}
+const filasRep = () => calcReporte().filter((r) => !rp.trab || r.t.id === rp.trab);
+function htmlReportes() {
+  const r = rangoReporte(), ref = rp.ref || fecha;
+  const seg = (act, v, txt, on) => `<button type="button" role="tab" data-act="${act}" data-v="${v}" aria-selected="${on}">${txt}</button>`;
+  let cuerpo = `<div class="empty">${rp.cargando ? "Calculando el período…" : "Elige el período."}</div>`;
+  if (rp.datos && !rp.cargando) {
+    const fs = filasRep(), sinH = fs.filter((x) => x.sinHorario);
+    if (!fs.length) cuerpo = `<div class="empty"><b>No hay trabajadores en esta obra.</b></div>`;
+    else if (rp.tipo === "general") cuerpo = fs.map((x) => `<article class="pers"><div class="pcab"><div><b>${esc(x.t.nombres)}</b><small>${esc(x.t.cargo || "")}</small></div><span class="horas">${durMin(x.tot.normal)}</span></div>
+        <div class="chips"><span class="chip">${x.tot.trabajados} días trabajados</span>${x.tot.exApr ? `<span class="chip ok">${decTxt(hDec(x.tot.exApr))} h extra aprobadas</span>` : ""}${x.tot.exPend ? `<span class="chip av">${durMin(x.tot.exPend)} extra sin aprobar</span>` : ""}${x.tot.atrasos ? `<span class="chip mal">${x.tot.atrasos} atrasos · ${x.tot.minAtraso} min</span>` : ""}${x.tot.faltas ? `<span class="chip mal">${x.tot.faltas} faltas</span>` : ""}${x.sinHorario ? `<span class="chip">Sin horario</span>` : ""}</div></article>`).join("");
+    else cuerpo = `${sinH.length ? `<div class="alertbar"><b>Sin horario asignado: ${sinH.map((x) => esc(x.t.nombres)).join(", ")}.</b><span>No salen en este reporte porque sin horario no se sabe cuáles son sus días laborables.</span></div>` : ""}` +
+      (fs.filter((x) => !x.sinHorario).map((x) => `<article class="pers"><div class="pcab"><div><b>${esc(x.t.nombres)}</b><small>${esc(x.t.cedula || "Sin cédula")}</small></div><span class="horas">${durMin(x.tot.ordinarias)}</span></div>
+        <div class="chips"><span class="chip ${x.tot.asistidos === x.tot.laborables ? "ok" : ""}">${x.tot.asistidos} de ${x.tot.laborables} días laborables</span><span class="chip">Jornada programada ${durMin(x.tot.programadas)}</span>${x.tot.faltas ? `<span class="chip mal">${x.tot.faltas} faltas</span>` : ""}</div></article>`).join("") || `<div class="empty"><b>Nadie tiene horario asignado.</b><span>Asígnalo en la pestaña Horarios.</span></div>`);
+  }
+  return `<section class="caja"><h2>Reportes</h2>
+    <div class="segtabs" role="tablist">${seg("rpTipo", "general", "General", rp.tipo === "general")}${seg("rpTipo", "seguro", "Jornada ordinaria", rp.tipo === "seguro")}</div>
+    <p class="txt">${rp.tipo === "general" ? "Todo lo marcado: días, horas normales, horas extra, atrasos y faltas." : "Solo los días laborables del horario de cada trabajador y sus horas dentro de ese horario. No incluye horas extra ni días no laborables trabajados."}</p>
+    <div class="segtabs" role="tablist">${seg("rpPeriodo", "semana", "Semana", rp.periodo === "semana")}${seg("rpPeriodo", "mes", "Mes", rp.periodo === "mes")}</div>
+    <div class="grid2f"><label class="fld"><span>${rp.periodo === "mes" ? "Mes" : "Semana del " + esc(txtRango(r))}</span><input id="rpRef" type="${rp.periodo === "mes" ? "month" : "date"}" value="${rp.periodo === "mes" ? ref.slice(0, 7) : ref}" max="${rp.periodo === "mes" ? hoy().slice(0, 7) : hoy()}"></label>
+      <label class="fld"><span>Trabajador</span><select id="rpTrab"><option value="">Todos</option>${trabs.filter((t) => t.obra_id === obraId).sort((a, b) => a.nombres.localeCompare(b.nombres, "es")).map((t) => `<option value="${t.id}"${rp.trab === t.id ? " selected" : ""}>${esc(t.nombres)}</option>`).join("")}</select></label></div>
+    <div class="acts"><button class="btn sm primary" type="button" data-act="rpPdf"${rp.datos ? "" : " disabled"}>Descargar PDF</button><button class="btn sm" type="button" data-act="rpExcel"${rp.datos ? "" : " disabled"}>Descargar Excel</button></div></section>${cuerpo}`;
+}
+const DIA_L = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+const nombreRep = (ext) => (rp.tipo === "general" ? "Marcaciones " : "Jornada ordinaria ") + (obra().nombre || "obra").replace(/[\\/:*?"<>|]/g, "") + " " + rp.datos.desde + " a " + rp.datos.hasta + "." + ext;
+function excelReporte() {
+  if (!window.XLSX) return toast("No se pudo cargar el generador de Excel. Revisa la conexión y recarga la página.");
+  const fs = filasRep(), wb = XLSX.utils.book_new(), o = obra(), cab = [["DLV Construcciones Cía. Ltda."], [(rp.tipo === "general" ? "Reporte de marcaciones" : "Reporte de jornada ordinaria") + " · " + (o.nombre || "")], ["Período: " + txtRango(rp.datos)], []];
+  const hoja = (nombre, filas, anchos) => { const h = XLSX.utils.aoa_to_sheet(filas); h["!cols"] = anchos.map((w) => ({ wch: w })); XLSX.utils.book_append_sheet(wb, h, nombre); };
+  if (rp.tipo === "general") {
+    hoja("Resumen", [...cab, ["Trabajador", "Cédula", "Cargo", "Días laborables", "Días trabajados", "Faltas", "Atrasos", "Minutos de atraso", "Horas normales", "Horas extra aprobadas", "Horas extra sin aprobar", "Total de horas"],
+      ...fs.map((x) => [x.t.nombres, x.t.cedula || "", x.t.cargo || "", x.sinHorario ? "" : x.tot.laborables, x.tot.trabajados, x.tot.faltas, x.tot.atrasos, x.tot.minAtraso, hDec(x.tot.normal), hDec(x.tot.exApr), hDec(x.tot.exPend), hDec(x.tot.normal + x.tot.exApr)])], [30, 12, 18, 10, 10, 8, 8, 10, 10, 12, 12, 10]);
+    hoja("Detalle", [["Fecha", "Día", "Trabajador", "Cédula", "Horario", "Entrada", "Salida", "Horas normales", "Hora extra aprobada", "Hora extra calculada", "Atraso (min)", "Observación"],
+      ...fs.flatMap((x) => x.dias.filter((d) => d.marco || d.falta).map((d) => [d.fecha, DIA_L[diaSemana(d.fecha) - 1], x.t.nombres, x.t.cedula || "", d.horario, d.ent ? hora(d.ent) : "", d.sal ? hora(d.sal) : "", hDec(d.normal), hDec(d.exApr), hDec(d.exCalc), d.atraso || "", d.obs]))], [11, 6, 30, 12, 13, 8, 8, 10, 10, 10, 8, 40]);
+  } else {
+    const con = fs.filter((x) => !x.sinHorario);
+    hoja("Resumen", [...cab, ["Solo días laborables y horas dentro del horario. No incluye horas extra ni días no laborables trabajados."], [], ["Trabajador", "Cédula", "Cargo", "Días laborables", "Días asistidos", "Faltas", "Horas programadas", "Horas ordinarias"],
+      ...con.map((x) => [x.t.nombres, x.t.cedula || "", x.t.cargo || "", x.tot.laborables, x.tot.asistidos, x.tot.faltas, hDec(x.tot.programadas), hDec(x.tot.ordinarias)])], [30, 12, 18, 10, 10, 8, 12, 12]);
+    hoja("Jornada ordinaria", [["Trabajador", "Cédula", "Fecha", "Día", "Horario", "Asistió", "Horas programadas", "Horas ordinarias", "Observación"],
+      ...con.flatMap((x) => x.dias.filter((d) => d.lab === true).map((d) => [x.t.nombres, x.t.cedula || "", d.fecha, DIA_L[diaSemana(d.fecha) - 1], d.horario, d.marco ? "Sí" : d.falta ? "No" : "", hDec(d.prog), hDec(d.normal), [d.falta ? "Falta" : "", d.atraso ? "Atraso " + d.atraso + " min" : "", d.antes ? "Salió " + d.antes + " min antes" : ""].filter(Boolean).join(" · ")]))], [30, 12, 11, 6, 13, 8, 10, 10, 34]);
+  }
+  bajar(nombreRep("xlsx"), XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
+function pdfReporte() {
+  const fs = filasRep(), o = obra(), per = txtRango(rp.datos);
+  if (rp.tipo === "general") {
+    const T = (k) => fs.reduce((a, x) => a + x.tot[k], 0);
+    return pdfTabla({ orient: "landscape", titulo: "REPORTE DE MARCACIONES", sub: (o.nombre || "") + " · " + (rp.periodo === "mes" ? "mensual" : "semanal"), periodo: per, nombre: nombreRep("pdf"),
+      pie: "DLV Construcciones Cía. Ltda. · Marcación de asistencia · las horas normales se cuentan dentro del horario asignado; las horas extra son las aprobadas",
+      secciones: [{ titulo: "Resumen por trabajador", cols: [["N.°", 8, "c"], ["TRABAJADOR", 62, "l"], ["CÉDULA", 24, "l"], ["CARGO", 34, "l"], ["DÍAS TRAB.", 18, "r"], ["FALTAS", 15, "r"], ["ATRASOS", 17, "r"], ["MIN. ATRASO", 20, "r"], ["H. NORMALES", 24, "r"], ["H. EXTRA APROB.", 27, "r"], ["TOTAL HORAS", 28, "r"]],
+          filas: [...fs.map((x, i) => [String(i + 1), x.t.nombres, x.t.cedula || "", x.t.cargo || "", String(x.tot.trabajados), x.tot.faltas ? String(x.tot.faltas) : "", x.tot.atrasos ? String(x.tot.atrasos) : "", x.tot.minAtraso ? String(x.tot.minAtraso) : "", durMin(x.tot.normal), x.tot.exApr ? durMin(x.tot.exApr) : "", durMin(x.tot.normal + x.tot.exApr)]),
+            { vals: ["", "TOTALES", "", fs.length + " trabajadores", String(T("trabajados")), String(T("faltas") || ""), String(T("atrasos") || ""), String(T("minAtraso") || ""), durMin(T("normal")), T("exApr") ? durMin(T("exApr")) : "", durMin(T("normal") + T("exApr"))], bold: true, fill: true }] },
+        ...fs.filter((x) => x.dias.some((d) => d.marco || d.falta)).map((x) => ({ titulo: x.t.nombres, detalle: [x.t.cedula, x.t.cargo].filter(Boolean).join(" · "), cols: [["FECHA", 22, "l"], ["DÍA", 12, "l"], ["HORARIO", 26, "l"], ["ENTRADA", 18, "c"], ["SALIDA", 18, "c"], ["H. NORMALES", 24, "r"], ["H. EXTRA APROB.", 28, "r"], ["OBSERVACIÓN", 129, "l"]],
+          filas: x.dias.filter((d) => d.marco || d.falta).map((d) => [fCortaF(d.fecha), DIA_L[diaSemana(d.fecha) - 1], d.horario, d.ent ? hora(d.ent) : "", d.sal ? hora(d.sal) : "", d.normal ? durMin(d.normal) : "", d.exApr ? durMin(d.exApr) : "", d.obs]) }))] });
+  }
+  const con = fs.filter((x) => !x.sinHorario);
+  if (!con.length) return toast("Nadie tiene horario asignado: no hay jornada ordinaria que reportar.");
+  pdfTabla({ orient: "portrait", titulo: "JORNADA ORDINARIA", sub: (o.nombre || "") + " · días laborables", periodo: per, nombre: nombreRep("pdf"),
+    pie: "Solo días laborables y horas dentro del horario asignado. No incluye horas extra ni días no laborables trabajados, que constan en el reporte de marcaciones.",
+    secciones: con.map((x, i) => ({ salto: i > 0, titulo: x.t.nombres, detalle: ["Cédula " + (x.t.cedula || "sin registrar"), x.t.cargo].filter(Boolean).join(" · "), firmas: true,
+      cols: [["FECHA", 26, "l"], ["DÍA", 14, "l"], ["HORARIO", 30, "l"], ["ASISTIÓ", 18, "c"], ["H. PROGRAMADAS", 30, "r"], ["H. ORDINARIAS", 28, "r"], ["OBSERVACIÓN", 44, "l"]],
+      filas: [...x.dias.filter((d) => d.lab === true).map((d) => [fCortaF(d.fecha), DIA_L[diaSemana(d.fecha) - 1], d.horario, d.marco ? "Sí" : d.falta ? "No" : "", durMin(d.prog), d.normal ? durMin(d.normal) : "", [d.falta ? "Falta" : "", d.atraso ? "Atraso " + d.atraso + " min" : "", d.antes ? "Salió " + d.antes + " min antes" : ""].filter(Boolean).join(" · ")]),
+        { vals: ["TOTAL", "", x.tot.laborables + " días", String(x.tot.asistidos), durMin(x.tot.programadas), durMin(x.tot.ordinarias), x.tot.faltas ? x.tot.faltas + " faltas" : ""], bold: true, fill: true }] })) });
+}
+// Tabla en PDF con el encabezado de DLV (mismo estilo que el rol de pagos)
+function pdfTabla(op) {
+  if (!window.jspdf) return toast("No se pudo cargar el generador de PDF. Revisa la conexión y recarga la página.");
+  const land = op.orient === "landscape", doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: op.orient });
+  { const _t = doc.text.bind(doc), _l = (s) => (typeof s === "string" ? s.replace(/[−–]/g, "-").replace(/…/g, "...") : s); doc.text = (s, ...a) => _t(Array.isArray(s) ? s.map(_l) : _l(s), ...a); }
+  const M = 10, W = land ? 277 : 190, FIN = land ? 194 : 281, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], SUB = [232, 231, 227];
+  const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
+  let pagina = 1, y = 0;
+  const header = () => {
+    const izq = 40, der = 50, cx = M + izq + (W - izq - der) / 2;
+    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + izq, M, M + izq, M + 18); doc.line(M + W - der, M, M + W - der, M + 18);
+    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
+    doc.setFontSize(5.6); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
+    doc.setFontSize(land ? 12.5 : 11.5); doc.text(op.titulo, cx, M + 8.5, { align: "center" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(op.sub, W - izq - der - 6), cx, M + 13.2, { align: "center" });
+    [["PERÍODO", op.periodo], ["EMITIDO", fCortaF(hoy())], ["PÁGINA", String(pagina)]].forEach(([k, v], i) => {
+      const x = M + W - der, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
+      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(fit(v, der - 18), M + W - 1.5, yy + 4, { align: "right" });
+    });
+    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text(doc.splitTextToSize(op.pie, W).slice(0, 2), M, FIN + 5);
+    return M + 22;
+  };
+  const nueva = () => { doc.addPage("a4", op.orient); pagina++; y = header(); };
+  y = header();
+  for (const sec of op.secciones) {
+    const k = W / sec.cols.reduce((a, c) => a + c[1], 0), cols = sec.cols.map(([h, w, al]) => [h, w * k, al]);
+    const titulo = (cont) => { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(30, 30, 30); doc.text(fit(sec.titulo + (cont ? " (continúa)" : ""), W), M, y + 4); y += 6;
+      if (sec.detalle && !cont) { doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(sec.detalle, W), M, y + 2.6); y += 5; } };
+    const head = () => { let x = M; doc.setFillColor(...NAVY); doc.rect(M, y, W, 6.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(255, 255, 255);
+      for (const [h, w, al] of cols) { doc.text(fit(h, w - 2), al === "r" ? x + w - 1.2 : al === "c" ? x + w / 2 : x + 1.2, y + 4.2, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); x += w; } y += 6.5; };
+    if (sec.salto || y + 30 > FIN) nueva();
+    if (sec.titulo) titulo(false);
+    head();
+    for (const f of sec.filas) {
+      const vals = Array.isArray(f) ? f : f.vals, opt = Array.isArray(f) ? {} : f, h = 6.2;
+      if (y + h > FIN) { nueva(); if (sec.titulo) titulo(true); head(); }
+      if (opt.fill) { doc.setFillColor(...SUB); doc.rect(M, y, W, h, "F"); }
+      doc.setDrawColor(200, 200, 200); doc.line(M, y + h, M + W, y + h);
+      let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(6.8); doc.setTextColor(30, 30, 30);
+      cols.forEach(([, w, al], i) => { const v = vals[i]; if (v != null && v !== "") doc.text(fit(v, w - 2.4), al === "r" ? x + w - 1.2 : al === "c" ? x + w / 2 : x + 1.2, y + h / 2 + 1.2, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); x += w; });
+      y += h;
+    }
+    y += 5;
+    if (sec.firmas) {
+      if (y + 26 > FIN) nueva();
+      const fw = (W - 10) / 2;
+      ["TRABAJADOR", "RESPONSABLE DE OBRA"].forEach((tt, i) => { const x = M + i * (fw + 10); doc.setDrawColor(...GRID); doc.line(x + 8, y + 18, x + fw - 8, y + 18);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(6.4); doc.setTextColor(...NAVY); doc.text(tt, x + fw / 2, y + 22, { align: "center" }); });
+      y += 28;
+    }
+  }
+  const blob = doc.output("blob"), file = new File([blob], op.nombre, { type: "application/pdf" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: op.nombre }).catch((e) => { if (e.name !== "AbortError") doc.save(op.nombre); });
+  else doc.save(op.nombre);
+}
+
 /* ---------- Excel: trabajadores y turnos ---------- */
 const pad2 = (n) => String(n).padStart(2, "0");
 const norm = (v) => String(v ?? "").trim();
@@ -517,7 +687,9 @@ function csv() {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
-  if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} confirma = ""; manual = false; return cargarObra(); }
+  if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} confirma = ""; manual = false; rp.datos = null; rp.trab = ""; await cargarObra(); if (tab === "reportes") cargarReporte(); return; }
+  if (t.id === "rpRef") { rp.ref = t.value.length === 7 ? t.value + "-01" : t.value || hoy(); return cargarReporte(); }
+  if (t.id === "rpTrab") { rp.trab = t.value; return render(); }
   if (t.id === "fFecha") { const f = t.value || hoy(); fecha = f > hoy() ? hoy() : f; confirma = ""; return cargarDia(); }
   if (t.dataset.dia) { for (const k of ["de", "ds", "da"]) { const el = document.querySelector(`[data-${k}="${t.dataset.dia}"]`); if (el) el.disabled = !t.checked; } return; }
   if (t.dataset.horarioDe) {
@@ -551,7 +723,7 @@ document.addEventListener("click", async (e) => {
   const reg = e.target.closest("[data-reg]"); if (reg) { fotoPara = reg.dataset.reg; return; }   // el <label> abre la cámara
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.ver) { const u = fotos[b.dataset.ver]; if (u) { $("#visor").innerHTML = `<img src="${u}" alt="Selfie de la marcación">`; $("#visor").hidden = false; } return; }
-  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; edH = null; imp = null; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); return; }
+  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; edH = null; imp = null; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); if (tab === "reportes") cargarReporte(); return; }
   if (b.dataset.dia) { const f = sumar(fecha, +b.dataset.dia); if (f > hoy()) return; fecha = f; confirma = ""; return cargarDia(); }
   const pedir = (k) => { if (confirma !== k) { confirma = k; render(); return true; } confirma = ""; return false; };
   if (b.dataset.est) {
@@ -564,6 +736,10 @@ document.addEventListener("click", async (e) => {
   const a = b.dataset.act, id = b.dataset.id;
   if (a !== "asistencia" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && confirma) confirma = "";
   if (a === "refrescar") return cargarDia();
+  if (a === "rpTipo") { rp.tipo = b.dataset.v; return render(); }
+  if (a === "rpPeriodo") { rp.periodo = b.dataset.v; return cargarReporte(); }
+  if (a === "rpExcel") return excelReporte();
+  if (a === "rpPdf") return pdfReporte();
   if (a === "xlsPlantilla") return plantillaExcel();
   if (a === "xlsCancelar") { imp = null; return render(); }
   if (a === "xlsConfirmar") return confirmarCarga();
@@ -677,9 +853,10 @@ document.addEventListener("click", async (e) => {
   let saved = ""; try { saved = localStorage.getItem("dlv-obra") || ""; } catch (_) {}
   const qs = new URLSearchParams(location.search);
   obraId = (obras.find((o) => o.id === (qs.get("obra") || saved)) || obras[0] || {}).id || "";
-  if (["dia", "horarios", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
+  if (["dia", "horarios", "reportes", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
   $("#obraSel").innerHTML = obras.length ? obras.map((o) => `<option value="${esc(o.id)}"${o.id === obraId ? " selected" : ""}>${esc(o.nombre)}</option>`).join("") : `<option value="">Sin obras asignadas</option>`;
   await cargarObra();
   if (tab === "enlaces") cargarServicio();
+  if (tab === "reportes") cargarReporte();
 })();
 })();
