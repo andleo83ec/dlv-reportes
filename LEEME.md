@@ -287,6 +287,20 @@ Notas:
 - **Sin señal:** la marcación se guarda en el teléfono (selfie, hora y ubicación) y se envía sola al volver la conexión. Queda con la hora del teléfono, señalada como «Sin señal» y por revisar. El teléfono debe haber abierto el enlace con internet al menos una vez.
 - Pruebas del servidor: `node --test pruebas/marcar.test.mjs`.
 
+### Horarios, atrasos y horas extra
+
+En **Marcación → Horarios** el administrador crea plantillas de horario (días laborables, entrada, salida y minutos de almuerzo por día) y se las asigna a cada trabajador, uno por uno o a toda la obra. Cambiar una plantilla actualiza a todos los que la tienen.
+
+Con horario asignado, el panel del día cuenta así:
+
+- **Horas normales:** desde la hora de entrada del horario hasta la de salida. Llegar antes no suma (entrada a las 7:00, llega 6:44: cuenta desde las 7:00). El almuerzo se descuenta cuando se trabajan más de 5 horas.
+- **Atraso:** si la primera entrada pasa la tolerancia (5 minutos por defecto), queda marcado en rojo y llega una notificación a los administradores y a los residentes de la obra que tengan los avisos activados.
+- **Salida anticipada:** se muestra cuando sale antes de la hora, pasada la tolerancia.
+- **Hora extra:** lo trabajado después de la hora de salida, a partir del mínimo configurado (30 minutos) y redondeado hacia abajo en tramos (30 minutos). Queda **por aprobar**: el residente o el administrador puede cambiar las horas antes de aprobarlas. En un día no laborable, todo lo trabajado es hora extra por aprobar.
+- **Pasar a asistencia:** presente si cumplió el 75 % de la jornada, medio día entre el 30 % y el 75 %, y pasa las horas extra aprobadas al rol de pagos. Los días no laborables no se pasan.
+
+Sin horario asignado se cuentan las horas entre entrada y salida, como antes. La tolerancia, el mínimo y el tramo de hora extra se configuran en cada plantilla.
+
 ### App Android «Marcar DLV» (`app-marcar/`)
 
 Es la misma pantalla `/marcar` dentro de una app. Los cambios de esa pantalla no necesitan una app nueva. Añade:

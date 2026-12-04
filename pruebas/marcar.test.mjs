@@ -7,6 +7,8 @@ import * as rostro from "../functions/api/marcar/rostro.js";
 
 const T1 = "a".repeat(32), TQ = "b".repeat(32), TX = "c".repeat(32);
 const OBRA = "11111111-1111-4111-8111-111111111111", W1 = "22222222-2222-4222-8222-222222222222", W2 = "33333333-3333-4333-8333-333333333333", AJENO = "44444444-4444-4444-8444-444444444444";
+// clave pública de un "celular" de prueba, para que el cifrado del aviso sea real
+const P256 = Buffer.from(await crypto.subtle.exportKey("raw", (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])).publicKey)).toString("base64url");
 const JPEG = new Uint8Array(3000); JPEG[0] = 0xff; JPEG[1] = 0xd8;
 
 function mundo({ rostros = null } = {}) {
@@ -17,16 +19,21 @@ function mundo({ rostros = null } = {}) {
       { id: W2, nombres: "Carlos Guamán", cargo: "Peón", obra_id: OBRA, activo: true, marca_token: null, rostro_fecha: null },
       { id: AJENO, nombres: "De otra obra", cargo: "", obra_id: "55555555-5555-4555-8555-555555555555", activo: true, marca_token: null, rostro_fecha: null },
     ],
-    marcaciones: [], trabajador_rostros: [],
+    marcaciones: [], trabajador_rostros: [], horarios: [], avisos: [],
+    perfiles: [{ id: "aaaaaaaa-0000-4000-8000-000000000001", rol: "admin" }, { id: "aaaaaaaa-0000-4000-8000-000000000002", rol: "residente" }, { id: "aaaaaaaa-0000-4000-8000-000000000003", rol: "residente" }],
+    obra_miembros: [{ obra_id: OBRA, user_id: "aaaaaaaa-0000-4000-8000-000000000002" }],
+    push_suscripciones: [{ user_id: "aaaaaaaa-0000-4000-8000-000000000001", endpoint: "https://push.test/a", p256dh: P256, auth: "AAAAAAAAAAAAAAAAAAAAAA" }, { user_id: "aaaaaaaa-0000-4000-8000-000000000003", endpoint: "https://push.test/ajeno", p256dh: P256, auth: "AAAAAAAAAAAAAAAAAAAAAA" }],
   };
+  const pushes = [];
   const r2 = new Map(), llamadas = [];
   const env = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_KEY: "serv",
-    FOTOS: { put: async (k, v) => { r2.set(k, v); return { size: v.length }; }, delete: async (k) => r2.delete(k) } };
+    FOTOS: { put: async (k, v) => { r2.set(k, v); return { size: v.length }; }, delete: async (k) => r2.delete(k), get: async (k) => (r2.has(k) ? { text: async () => r2.get(k) } : null) } };
   if (rostros) { env.ROSTROS_URL = "https://rostros.test"; env.ROSTROS_CLAVE = "clave-larga-de-prueba"; }
   const hoyEc = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
   globalThis.fetch = async (u, init = {}) => {
     const url = new URL(u), h = init.headers || {};
     llamadas.push({ url: u, init });
+    if (url.host === "push.test") { pushes.push({ url: u, cabeceras: h, bytes: init.body.length }); return new Response(null, { status: 201 }); }
     if (url.host === "rostros.test") {
       assert.equal(h["X-Clave"], env.ROSTROS_CLAVE);
       return Response.json(typeof rostros === "function" ? rostros(url.pathname, init.body ? JSON.parse(init.body) : null) : rostros);
@@ -38,6 +45,7 @@ function mundo({ rostros = null } = {}) {
     const filtra = (f) => [...url.searchParams].every(([k, v]) => {
       if (["select", "order", "on_conflict"].includes(k)) return true;
       const [op, ...resto] = v.split("."), val = resto.join(".");
+      if (op === "in") return val.slice(1, -1).split(",").includes(String(f[k]));
       if (op === "eq") return String(f[k]) === val; if (op === "neq") return String(f[k]) !== val; if (op === "is") return String(f[k]) === val;
       return true;
     });
@@ -50,12 +58,13 @@ function mundo({ rostros = null } = {}) {
     if (metodo === "POST") {
       const f = JSON.parse(init.body);
       if (tabla === "marcaciones") { const g = Object.assign({ id: crypto.randomUUID(), momento: new Date().toISOString(), fecha: hoyEc(), diferida: false }, f); db.marcaciones.push(g); db.marcaciones.sort((x, y) => (x.momento < y.momento ? -1 : 1)); return Response.json([g]); }
+      if (Array.isArray(f)) { db[tabla].push(...f); return new Response(null, { status: 201 }); }
       db[tabla] = db[tabla].filter((x) => x.trabajador_id !== f.trabajador_id).concat(f); return new Response(null, { status: 201 });
     }
     if (metodo === "PATCH") { for (const f of db[tabla].filter(filtra)) Object.assign(f, JSON.parse(init.body)); return new Response(null, { status: 204 }); }
     if (metodo === "DELETE") { db[tabla] = db[tabla].filter((f) => !filtra(f)); return new Response(null, { status: 204 }); }
   };
-  return { db, r2, env, llamadas };
+  return { db, r2, env, llamadas, pushes };
 }
 const pide = (metodo, token, query = "", cuerpo, tipo = "image/jpeg") =>
   new Request("https://dlv.test/api/marcar" + query, { method: metodo, headers: { "X-Marca-Token": token, ...(cuerpo ? { "Content-Type": tipo } : {}) }, body: cuerpo });
@@ -189,4 +198,40 @@ test("hora recién tomada no cuenta como diferida; muy antigua se rechaza; GPS s
   const futuro = new Date(Date.now() + 3600000).toISOString();
   const d3 = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&tomada=" + encodeURIComponent(futuro), JPEG), env: e3 })).json();
   assert.equal(d3.diferida, false); assert.match(d3.motivos.join(), /adelantado/);
+});
+
+// Horario cuyo ingreso fue hace `min` minutos (o será dentro de -min), todos los días
+function horarioRelativo(min, tolerancia = 5) {
+  const t = new Date(Date.now() - 5 * 3600000 - min * 60000), e = String(t.getUTCHours()).padStart(2, "0") + ":" + String(t.getUTCMinutes()).padStart(2, "0");
+  const dias = {}; for (let i = 1; i <= 7; i++) dias[i] = { e, s: "23:59", alm: 60 };
+  return { id: "77777777-7777-4777-8777-777777777777", nombre: "Prueba", dias, tolerancia_min: tolerancia };
+}
+const cruzaMedianoche = (min) => { const ahora = new Date(Date.now() - 5 * 3600000), m = ahora.getUTCHours() * 60 + ahora.getUTCMinutes(); return m - min < 0 || m - min >= 1439; };
+test("atraso: se registra en la primera entrada y avisa a administradores y residentes de la obra", async (t) => {
+  if (cruzaMedianoche(20)) return t.skip("cerca de la medianoche");
+  const { env, db, pushes } = mundo();
+  const h = horarioRelativo(20); db.horarios.push(h); db.trabajadores[0].horario_id = h.id;
+  const c = await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json();
+  assert.equal(c.trabajadores[0].horario.e, h.dias[1].e);
+  const tareas = [];
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env, waitUntil: (p) => tareas.push(p) })).json();
+  await Promise.all(tareas);
+  assert.ok(d.atraso_min >= 20 && d.atraso_min <= 21); assert.equal(d.estado, "ok"); assert.equal(db.marcaciones[0].atraso_min, d.atraso_min);
+  assert.equal(db.avisos.length, 2); assert.match(db.avisos[0].titulo, /Atraso: Luis Morocho/); assert.match(db.avisos[0].cuerpo, /min tarde/);
+  assert.equal(pushes.length, 1); assert.equal(pushes[0].url, "https://push.test/a"); assert.match(pushes[0].cabeceras.Authorization, /^vapid t=/);
+  // la salida y la segunda entrada del día no cuentan como atraso
+  db.marcaciones[0].momento = new Date(Date.now() - 3 * 60000).toISOString();
+  await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env });
+  db.marcaciones[1].momento = new Date(Date.now() - 2 * 60000).toISOString();
+  const d3 = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d3.tipo, "entrada"); assert.equal(d3.atraso_min, null); assert.equal(pushes.length, 1);
+});
+test("dentro de la tolerancia o antes de la hora no hay atraso ni aviso", async (t) => {
+  if (cruzaMedianoche(4) || cruzaMedianoche(-30)) return t.skip("cerca de la medianoche");
+  for (const min of [4, -30]) {
+    const { env, db, pushes } = mundo();
+    const h = horarioRelativo(min); db.horarios.push(h); db.trabajadores[0].horario_id = h.id;
+    const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+    assert.equal(d.atraso_min, null); assert.equal(pushes.length, 0); assert.equal(db.avisos.length, 0);
+  }
 });

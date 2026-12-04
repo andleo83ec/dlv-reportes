@@ -96,3 +96,44 @@ end $$;
 alter table public.marcaciones add column if not exists diferida  boolean not null default false;
 alter table public.marcaciones add column if not exists recibida  timestamptz;      -- cuándo llegó al servidor
 alter table public.marcaciones add column if not exists gps_falso boolean not null default false;   -- la app Android avisó ubicación simulada
+
+-- =====================================================================
+-- Horarios de trabajo: plantillas que el administrador asigna a cada trabajador.
+-- Con horario, las horas se cuentan desde la hora de entrada (llegar antes no suma),
+-- el atraso se avisa y lo trabajado después de la salida es hora extra por aprobar.
+-- =====================================================================
+create table if not exists public.horarios (
+  id                 uuid primary key default gen_random_uuid(),
+  nombre             text not null,
+  dias               jsonb not null default '{}'::jsonb,   -- { "1": { "e": "07:00", "s": "16:00", "alm": 60 }, ... }  1 = lunes … 7 = domingo; día ausente = no laborable
+  tolerancia_min     int not null default 5,               -- minutos de gracia antes de contar atraso o salida anticipada
+  extra_desde_min    int not null default 30,              -- minutos después de la salida a partir de los cuales hay hora extra
+  extra_redondeo_min int not null default 30,              -- la hora extra se redondea hacia abajo a este múltiplo
+  creado             timestamptz not null default now()
+);
+alter table public.horarios enable row level security;
+drop policy if exists horarios_ver on public.horarios;
+create policy horarios_ver on public.horarios for select to authenticated using (true);
+drop policy if exists horarios_admin on public.horarios;
+create policy horarios_admin on public.horarios for all to authenticated using (public.es_admin()) with check (public.es_admin());
+revoke all on public.horarios from anon;
+
+alter table public.trabajadores add column if not exists horario_id uuid references public.horarios(id) on delete set null;
+alter table public.marcaciones  add column if not exists atraso_min int;      -- minutos de atraso de la primera entrada del día (lo pone el servidor)
+
+-- Horas extra aprobadas por día (el sistema las calcula; el residente o el administrador las aprueba)
+create table if not exists public.marcacion_extras (
+  trabajador_id uuid not null references public.trabajadores(id) on delete cascade,
+  fecha         date not null,
+  obra_id       uuid not null references public.obras(id) on delete cascade,
+  horas         numeric not null check (horas >= 0 and horas <= 16),
+  calculadas    numeric,
+  aprobado_por  uuid references public.perfiles(id) default auth.uid(),
+  aprobado      timestamptz not null default now(),
+  primary key (trabajador_id, fecha)
+);
+alter table public.marcacion_extras enable row level security;
+drop policy if exists mextras_todo on public.marcacion_extras;
+create policy mextras_todo on public.marcacion_extras for all to authenticated
+  using (public.es_admin() or public.es_miembro(obra_id)) with check (public.es_admin() or public.es_miembro(obra_id));
+revoke all on public.marcacion_extras from anon;

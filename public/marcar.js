@@ -186,7 +186,7 @@ function vCelular() {
   <div class="tarjeta">
     <h1>${esc(t.nombre)}</h1>
     <p class="sub">${esc(t.cargo)}${t.cargo ? " · " : ""}${esc(ctx.obra.nombre)}</p>
-    <div class="fila"><span class="pastilla ${u && u.tipo === "entrada" ? "ok" : ""}">${txtUltima(u, true)}</span></div>
+    <div class="fila"><span class="pastilla ${u && u.tipo === "entrada" ? "ok" : ""}">${txtUltima(u, true)}</span>${t.horario ? `<span class="sub">Tu horario hoy: ${esc(t.horario.e)} a ${esc(t.horario.s)}</span>` : ""}</div>
   </div>
   <div class="tarjeta"><span class="etq">Ubicación</span><div class="fila">${htmlGps()}</div>${aviso}</div>
   ${btnSelfie("Tomar selfie y marcar " + t.siguiente)}
@@ -233,6 +233,7 @@ function vHoja() {
     h = `${hoja.url ? `<img src="${hoja.url}" alt="Tu selfie">` : ""}<span class="signo ${rev || gu ? "av" : ""}" aria-hidden="true">${gu ? "↑" : rev ? "!" : "✓"}</span>
       <p class="hora">${hora(r.momento)}</p><p class="grande">${r.tipo === "entrada" ? "Entrada" : "Salida"} ${gu ? "guardada en el teléfono" : "registrada"}</p><p class="sub">${esc(r.nombre)}</p>
       ${gu ? `<p class="aviso" style="text-align:left">No hay señal. Se enviará sola cuando vuelva la conexión y quedará para revisión del residente.</p>` : rev ? `<p class="aviso" style="text-align:left">Queda para revisión del residente: ${esc(r.motivos.join(" · ").toLowerCase())}.</p>` : ""}
+      ${r.atraso_min ? `<p class="aviso" style="text-align:left">Llegaste ${r.atraso_min} min después de tu hora de entrada.</p>` : ""}
       <button type="button" class="btn pri" data-act="cerrar">Listo</button>`;
   } else if (hoja.tipo === "fallo") {
     h = `<p class="grande">No se registró</p><p>${esc(hoja.msg)}</p>

@@ -22,7 +22,13 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 const H_PRESENTE = 6, H_MEDIO = 2;
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "";
-let trabs = [], marcas = [], sinTablas = false, tab = "dia", fecha = hoy(), servicio = null;
+let trabs = [], marcas = [], horarios = [], extras = [], sinTablas = false, tab = "dia", fecha = hoy(), servicio = null;
+let edH = null;      // plantilla de horario que se está editando ({ id?, ... }) o null
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], DIAS_C = ["L", "M", "X", "J", "V", "S", "D"];
+const diaSemana = (f) => ((new Date(f + "T12:00:00Z").getUTCDay() + 6) % 7) + 1;
+const enMs = (f, hhmm) => new Date(f + "T" + hhmm + ":00-05:00").getTime();
+const horasDec = (min) => Math.round((min / 60) * 100) / 100;
+const decTxt = (n) => String(n).replace(".", ",");
 let confirma = "", manual = false, fotoPara = "", ocupado = "";
 const fotos = {};   // key -> objectURL | "x" (falló) | "…" (bajando)
 const esAdmin = () => perfil && perfil.rol === "admin";
@@ -35,17 +41,23 @@ async function tokenSesion() { const { data } = await sb.auth.getSession(); retu
 async function cargarObra() {
   trabs = []; marcas = []; sinTablas = false;
   if (obraId) {
-    const [a, b] = await Promise.all([
-      sb.from("trabajadores").select("id,nombres,cargo,telefono,obra_id,activo,marca_token,rostro_fecha").eq("obra_id", obraId).order("nombres"),
+    const [a, b, c, d] = await Promise.all([
+      sb.from("trabajadores").select("id,nombres,cargo,telefono,obra_id,activo,marca_token,rostro_fecha,horario_id").eq("obra_id", obraId).order("nombres"),
       sb.from("marcaciones").select("*").eq("obra_id", obraId).eq("fecha", fecha).order("momento"),
+      sb.from("horarios").select("*").order("nombre"),
+      sb.from("marcacion_extras").select("*").eq("obra_id", obraId).eq("fecha", fecha),
     ]);
-    if (a.error || b.error) sinTablas = true; else { trabs = a.data || []; marcas = b.data || []; }
+    if (a.error || b.error || c.error || d.error) sinTablas = true; else { trabs = a.data || []; marcas = b.data || []; horarios = c.data || []; extras = d.data || []; }
   }
   render();
 }
 async function cargarDia() {
-  const { data, error } = await sb.from("marcaciones").select("*").eq("obra_id", obraId).eq("fecha", fecha).order("momento");
-  if (!error) marcas = data || [];
+  const [m, x] = await Promise.all([
+    sb.from("marcaciones").select("*").eq("obra_id", obraId).eq("fecha", fecha).order("momento"),
+    sb.from("marcacion_extras").select("*").eq("obra_id", obraId).eq("fecha", fecha),
+  ]);
+  if (!m.error) marcas = m.data || [];
+  if (!x.error) extras = x.data || [];
   render();
 }
 async function cargarServicio() {
@@ -62,9 +74,34 @@ function filas() {
   return Object.entries(porT).map(([id, l]) => {
     let tot = 0, ent = null;
     for (const m of l) { if (m.estado === "anulada") continue; const t = new Date(m.momento).getTime(); if (m.tipo === "entrada") ent = t; else if (ent !== null) { tot += t - ent; ent = null; } }
-    return { id, t: nombres[id] || { nombres: "Trabajador de otra obra", cargo: "" }, l, tot, abierta: ent !== null, rev: l.filter((m) => m.estado === "revisar").length };
+    const f = { id, t: nombres[id] || { nombres: "Trabajador de otra obra", cargo: "" }, l, tot, abierta: ent !== null, rev: l.filter((m) => m.estado === "revisar").length };
+    f.j = jornada(f); f.x = extras.find((e) => e.trabajador_id === id) || null;
+    return f;
   }).sort((a, b) => a.t.nombres.localeCompare(b.t.nombres, "es"));
 }
+// Lo trabajado contra el horario asignado. Llegar antes de la hora no suma; después de la salida es hora extra por aprobar.
+function jornada(f) {
+  const h = horarios.find((x) => x.id === f.t.horario_id);
+  if (!h) return null;
+  const tramos = []; let ent = null, primera = null, ultimaSalida = null;
+  for (const m of f.l) { if (m.estado === "anulada") continue; const t = new Date(m.momento).getTime();
+    if (m.tipo === "entrada") { ent = t; if (primera === null) primera = t; } else if (ent !== null) { tramos.push([ent, t]); ultimaSalida = t; ent = null; } }
+  const red = Math.max(1, h.extra_redondeo_min || 30), desde = h.extra_desde_min ?? 30, tol = h.tolerancia_min ?? 5;
+  const redondea = (min) => (min >= desde ? Math.floor(min / red) * red : 0);
+  const d = h.dias && h.dias[String(diaSemana(fecha))];
+  if (!d || !d.e || !d.s) {      // día no laborable: todo lo trabajado es hora extra por aprobar
+    const min = tramos.reduce((s, [a, b]) => s + (b - a), 0) / 60000;
+    return { h, laborable: false, normal: 0, programadas: 0, extra: redondea(min), atraso: 0, antes: 0 };
+  }
+  const E = enMs(fecha, d.e), S = enMs(fecha, d.s), alm = Math.max(0, +d.alm || 0);
+  let bruto = 0, despues = 0;
+  for (const [a, b] of tramos) { bruto += Math.max(0, Math.min(b, S) - Math.max(a, E)); despues += Math.max(0, b - Math.max(a, S)); }
+  bruto /= 60000; despues /= 60000;
+  const normal = Math.max(0, bruto > 300 ? bruto - alm : bruto);      // el almuerzo se descuenta en jornadas de más de 5 horas
+  const atraso = primera !== null ? Math.round((primera - E) / 60000) : 0, antes = ultimaSalida !== null && ent === null ? Math.round((S - ultimaSalida) / 60000) : 0;
+  return { h, d, laborable: true, normal, programadas: Math.max(0, (S - E) / 60000 - alm), extra: redondea(despues), atraso: atraso > tol ? atraso : 0, antes: antes > tol ? antes : 0 };
+}
+const durMin = (min) => dur(min * 60000);
 
 /* ---------- render ---------- */
 function render() {
@@ -75,8 +112,8 @@ function render() {
   if (sinTablas) { m.innerHTML = `<div class="empty"><b>Falta activar el módulo de marcación.</b><span>Ejecuta <b>supabase/marcacion.sql</b> en Supabase → SQL Editor y recarga. Antes debe estar activo <b>Personal</b>.</span></div>`; return; }
   const y = window.scrollY;
   m.innerHTML = `
-  <div class="segtabs tres" role="tablist">${[["dia", "Día"], ["enlaces", "Enlaces y rostros"], ["zona", "Zona y quiosco"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
-  ${tab === "dia" ? htmlDia() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
+  <div class="segtabs cuatro" role="tablist">${[["dia", "Día"], ["horarios", "Horarios"], ["enlaces", "Enlaces"], ["zona", "Zona"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
+  ${tab === "dia" ? htmlDia() : tab === "horarios" ? htmlHorarios() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
   window.scrollTo(0, y);
   if (tab === "dia") bajarFotos();
 }
@@ -108,7 +145,8 @@ function htmlMarca(m) {
 function htmlDia() {
   const fs = filas(), esHoy = fecha === hoy();
   let ab = 0, rev = 0, n = 0;
-  for (const f of fs) { n += f.l.filter((m) => m.estado !== "anulada").length; if (f.abierta) ab++; rev += f.rev; }
+  let tarde = 0, xPend = 0;
+  for (const f of fs) { n += f.l.filter((m) => m.estado !== "anulada").length; if (f.abierta) ab++; rev += f.rev; if (f.j && f.j.atraso) tarde++; if (f.j && f.j.extra && !f.x) xPend++; }
   const con = new Set(fs.map((f) => f.id)), sin = deObra().filter((t) => !con.has(t.id));
   return `
   <section class="caja">
@@ -116,17 +154,72 @@ function htmlDia() {
       <label class="fld"><span>${esc(fLarga(fecha))}${esHoy ? " · hoy" : ""}</span><input type="date" id="fFecha" value="${fecha}" max="${hoy()}"></label>
       <button class="btn sm" type="button" data-dia="1" aria-label="Día siguiente"${esHoy ? " disabled" : ""}>›</button></div>
     <div class="tot3"><div><b>${ab}</b><small>${esHoy ? "En obra ahora" : "Sin marcar salida"}</small></div><div><b>${n}</b><small>Marcaciones</small></div><div class="${rev ? "alerta" : ""}"><b>${rev}</b><small>Por revisar</small></div></div>
+    ${tarde || xPend ? `<div class="chips">${tarde ? `<span class="chip mal">${tarde === 1 ? "1 atraso" : tarde + " atrasos"}</span>` : ""}${xPend ? `<span class="chip av">${xPend === 1 ? "1 hora extra por aprobar" : xPend + " horas extra por aprobar"}</span>` : ""}</div>` : ""}
     <div class="acts"><button class="btn sm" type="button" data-act="refrescar">Actualizar</button><button class="btn sm" type="button" data-act="manual">Agregar a mano</button>
       <button class="btn sm" type="button" data-act="asistencia"${fs.length ? "" : " disabled"}>${confirma === "asis" ? "Confirmar: pasar a asistencia" : "Pasar a asistencia"}</button>
       <button class="btn sm" type="button" data-act="csv"${fs.length ? "" : " disabled"}>Descargar CSV</button></div>
-    ${confirma === "asis" ? `<p class="txt">Marca <b>presente</b> a quien tenga ${H_PRESENTE} horas o más y <b>medio día</b> a quien tenga entre ${H_MEDIO} y ${H_PRESENTE}. No cambia a quien ya tenga asistencia tomada ese día, ni toca las horas extra.</p>` : ""}
+    ${confirma === "asis" ? `<p class="txt">Con horario: <b>presente</b> si cumplió el 75 % de su jornada y <b>medio día</b> si cumplió entre el 30 % y el 75 %. Sin horario: presente con ${H_PRESENTE} horas o más, medio día entre ${H_MEDIO} y ${H_PRESENTE}. Pasa las horas extra aprobadas. No cambia a quien ya tenga asistencia tomada ese día.</p>` : ""}
   </section>
   ${manual ? htmlManual() : ""}
   ${fs.map((f) => `<article class="pers${f.rev ? " rev" : ""}">
     <div class="pcab"><div><b>${esc(f.t.nombres)}</b><small>${esc(f.t.cargo || "")}</small></div>
-      <div class="chips">${f.abierta ? (esHoy ? `<span class="chip ok">En obra</span>` : `<span class="chip mal">Falta la salida</span>`) : ""}</div><span class="horas">${f.tot ? dur(f.tot) : ""}</span></div>
-    ${f.l.map(htmlMarca).join("")}</article>`).join("") || `<div class="empty"><b>Sin marcaciones este día.</b><span>Los trabajadores marcan desde el quiosco de la obra o desde su enlace personal.</span></div>`}
+      <div class="chips">${f.abierta ? (esHoy ? `<span class="chip ok">En obra</span>` : `<span class="chip mal">Falta la salida</span>`) : ""}</div><span class="horas">${f.j ? (f.j.normal ? durMin(f.j.normal) : "") : f.tot ? dur(f.tot) : ""}</span></div>
+    ${htmlJornada(f)}${f.l.map(htmlMarca).join("")}</article>`).join("") || `<div class="empty"><b>Sin marcaciones este día.</b><span>Los trabajadores marcan desde el quiosco de la obra o desde su enlace personal.</span></div>`}
   ${sin.length ? `<section class="caja"><h2>Sin marcar (${sin.length})</h2><p class="txt">${sin.map((t) => esc(t.nombres)).join(" · ")}</p></section>` : ""}`;
+}
+function htmlJornada(f) {
+  const j = f.j;
+  if (!j) return horarios.length ? `<p class="txt">Sin horario asignado: se cuentan las horas entre entrada y salida.</p>` : "";
+  const c = [];
+  if (j.laborable) {
+    c.push(`<span class="chip">${esc(j.h.nombre)} · ${esc(j.d.e)} a ${esc(j.d.s)}</span>`);
+    if (j.atraso) c.push(`<span class="chip mal">Atraso ${j.atraso} min</span>`);
+    if (j.antes) c.push(`<span class="chip av">Salió ${j.antes} min antes</span>`);
+    if (j.normal && j.programadas) c.push(`<span class="chip ${j.normal >= j.programadas - 1 ? "ok" : ""}">${durMin(j.normal)} de ${durMin(j.programadas)}</span>`);
+  } else c.push(`<span class="chip av">${esc(j.h.nombre)} · día no laborable</span>`);
+  let x = "";
+  if (f.x) x = `<div class="extra"><span class="chip ok">Hora extra aprobada: ${decTxt(+f.x.horas)} h</span><button class="btn sm ghost" type="button" data-act="xQuitar" data-id="${f.id}">Quitar</button></div>`;
+  else if (j.extra) x = `<div class="extra"><span class="txt">Hora extra calculada: <b>${durMin(j.extra)}</b></span>
+      <label class="fld xh"><span>Horas a aprobar</span><input type="text" inputmode="decimal" id="x-${f.id}" value="${decTxt(horasDec(j.extra))}"></label>
+      <button class="btn sm primary" type="button" data-act="xAprobar" data-id="${f.id}">Aprobar</button></div>`;
+  return `<div class="chips">${c.join("")}</div>${x}`;
+}
+function resumenHorario(h) {
+  const g = []; let i = 1;
+  while (i <= 7) { const d = h.dias && h.dias[i]; if (!d) { i++; continue; } let k = i;
+    while (k < 7 && h.dias[k + 1] && h.dias[k + 1].e === d.e && h.dias[k + 1].s === d.s) k++;
+    g.push((k > i ? DIAS_C[i - 1] + "–" + DIAS_C[k - 1] : DIAS_C[i - 1]) + " " + d.e + "–" + d.s); i = k + 1; }
+  return g.join(" · ") || "Sin días laborables";
+}
+function htmlHorarios() {
+  const adm = esAdmin(), l = deObra();
+  const lista = horarios.map((h) => `<div class="renglon"><div><b>${esc(h.nombre)}</b><span class="txt">${esc(resumenHorario(h))}<br>Tolerancia ${h.tolerancia_min} min · hora extra desde ${h.extra_desde_min} min, en tramos de ${h.extra_redondeo_min} min</span></div>
+      ${adm ? `<div class="acts"><button class="btn sm" type="button" data-act="hEditar" data-id="${h.id}">Editar</button><button class="btn sm ghost" type="button" data-act="hBorrar" data-id="${h.id}">${confirma === "hb" + h.id ? "¿Eliminar? Quien lo tenga queda sin horario" : "Eliminar"}</button></div>` : ""}</div>`).join("");
+  return `
+  ${edH ? htmlEditorHorario() : `<section class="caja"><h2>Horarios</h2>
+    <p class="txt">Con horario, las horas se cuentan desde la hora de entrada: llegar antes no suma. El atraso se avisa y lo trabajado después de la salida queda como hora extra por aprobar.</p>
+    <div class="lista">${lista || `<p class="txt">Todavía no hay horarios.</p>`}</div>
+    ${adm ? `<div class="acts"><button class="btn sm primary" type="button" data-act="hNuevo">Nuevo horario</button></div>` : `<p class="txt">Solo el administrador crea o cambia horarios.</p>`}</section>`}
+  <section class="caja"><h2>Horario de cada trabajador (${l.length})</h2>
+    ${horarios.length && l.length > 1 ? `<div class="acts"><label class="fld todos"><span>Asignar a todos los de esta obra</span><select id="hTodos"><option value="">Elige un horario</option>${horarios.map((h) => `<option value="${h.id}">${esc(h.nombre)}</option>`).join("")}</select></label><button class="btn sm" type="button" data-act="hTodos">Aplicar</button></div>` : ""}
+    <div class="lista">${l.map((t) => `<div class="renglon"><div><b>${esc(t.nombres)}</b><span class="txt">${esc(t.cargo || "")}</span></div>
+      <select class="selh" data-horario-de="${t.id}" aria-label="Horario de ${esc(t.nombres)}"${horarios.length ? "" : " disabled"}><option value="">Sin horario</option>${horarios.map((h) => `<option value="${h.id}"${t.horario_id === h.id ? " selected" : ""}>${esc(h.nombre)}</option>`).join("")}</select></div>`).join("") || `<p class="txt">No hay trabajadores activos en esta obra.</p>`}</div></section>`;
+}
+function htmlEditorHorario() {
+  const h = edH;
+  return `<section class="caja"><h2>${h.id ? "Editar horario" : "Nuevo horario"}</h2>
+    <label class="fld"><span>Nombre</span><input type="text" id="hNombre" maxlength="60" value="${esc(h.nombre)}" placeholder="Jornada normal"></label>
+    <div class="semana"><div class="dia cab"><span>Día</span><span>Entrada</span><span>Salida</span><span>Almuerzo (min)</span></div>${DIAS.map((n, i) => { const d = h.dias[i + 1], on = !!d;
+      return `<div class="dia"><label class="chk"><input type="checkbox" data-dia="${i + 1}"${on ? " checked" : ""}><span>${n}</span></label>
+        <input type="time" aria-label="Entrada ${n}" data-de="${i + 1}" value="${esc(on ? d.e : "07:00")}"${on ? "" : " disabled"}>
+        <input type="time" aria-label="Salida ${n}" data-ds="${i + 1}" value="${esc(on ? d.s : "16:00")}"${on ? "" : " disabled"}>
+        <input type="number" aria-label="Almuerzo ${n}, minutos" data-da="${i + 1}" min="0" max="180" step="5" value="${on ? +d.alm || 0 : 60}"${on ? "" : " disabled"}></div>`; }).join("")}
+      <p class="txt">El almuerzo se descuenta cuando se trabajan más de 5 horas.</p></div>
+    <div class="grid3f"><label class="fld"><span>Tolerancia de atraso (min)</span><input type="number" id="hTol" min="0" max="60" value="${h.tolerancia_min}"></label>
+      <label class="fld"><span>Hora extra desde (min)</span><input type="number" id="hDesde" min="0" max="240" value="${h.extra_desde_min}"></label>
+      <label class="fld"><span>Tramos de (min)</span><input type="number" id="hRed" min="1" max="60" value="${h.extra_redondeo_min}"></label></div>
+    <p class="txt">Ejemplo con salida a las 16:00, desde 30 y tramos de 30: quien sale 16:20 no tiene hora extra; quien sale 17:10 tiene 1 hora.</p>
+    <div class="acts"><button class="btn sm primary" type="button" data-act="hGuardar">Guardar horario</button><button class="btn sm ghost" type="button" data-act="hCancelar">Cancelar</button></div></section>`;
 }
 function htmlManual() {
   const ahora = hora(Date.now());
@@ -225,19 +318,25 @@ async function pasarAsistencia() {
   const { data: act } = await sb.from("asistencia").select("marcas").eq("obra_id", obraId).eq("fecha", fecha).maybeSingle();
   const m = { ...((act && act.marcas) || {}) }; let n = 0;
   for (const f of filas()) {
-    if (m[f.id] && m[f.id].e) continue;
-    const h = f.tot / 3600000, e = h >= H_PRESENTE ? "P" : h >= H_MEDIO ? "M" : "";
+    const hx = f.x ? +f.x.horas : 0;
+    if (m[f.id] && m[f.id].e) {      // ya tiene asistencia: solo se completa la hora extra aprobada
+      if (hx && m[f.id].e !== "F" && !+m[f.id].hx) { m[f.id] = { ...m[f.id], hx }; n++; }
+      continue;
+    }
+    let e = "";
+    if (f.j) { if (!f.j.laborable || !f.j.programadas) continue; const r = f.j.normal / f.j.programadas; e = r >= 0.75 ? "P" : r >= 0.3 ? "M" : ""; }
+    else { const h = f.tot / 3600000; e = h >= H_PRESENTE ? "P" : h >= H_MEDIO ? "M" : ""; }
     if (!e) continue;
-    m[f.id] = { e, hx: 0, cargo: f.t.cargo || "", n: f.t.nombres }; n++;
+    m[f.id] = { e, hx, cargo: f.t.cargo || "", n: f.t.nombres }; n++;
   }
-  if (!n) return toast("Nada que pasar: nadie nuevo llega a " + H_MEDIO + " horas cerradas.");
+  if (!n) return toast("Nada que pasar: nadie nuevo cumple lo mínimo de la jornada.");
   const { error } = await sb.from("asistencia").upsert({ obra_id: obraId, fecha, marcas: m, actualizado: new Date().toISOString() }, { onConflict: "obra_id,fecha" });
   toast(error ? "No se pudo pasar: " + error.message : n + (n === 1 ? " trabajador pasó" : " trabajadores pasaron") + " a la asistencia del día");
 }
 function csv() {
   const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const rows = [["Fecha", "Trabajador", "Cargo", "Tipo", "Hora", "Modo", "Distancia (m)", "Fuera de zona", "Rostro", "Estado", "Motivo", "Nota"]];
-  for (const f of filas()) for (const m of f.l) rows.push([m.fecha, f.t.nombres, f.t.cargo || "", m.tipo, hora(m.momento), m.modo, m.distancia_m ?? "", m.fuera_zona ? "sí" : "no", m.rostro_ok === true ? "coincide" : m.rostro_ok === false ? "no coincide" : "sin comparar", m.estado, m.motivo || "", m.nota || ""]);
+  const rows = [["Fecha", "Trabajador", "Cargo", "Tipo", "Hora", "Modo", "Distancia (m)", "Fuera de zona", "Rostro", "Estado", "Motivo", "Nota", "Atraso (min)", "Horas normales", "Hora extra aprobada"]];
+  for (const f of filas()) for (const m of f.l) rows.push([m.fecha, f.t.nombres, f.t.cargo || "", m.tipo, hora(m.momento), m.modo, m.distancia_m ?? "", m.fuera_zona ? "sí" : "no", m.rostro_ok === true ? "coincide" : m.rostro_ok === false ? "no coincide" : "sin comparar", m.estado, m.motivo || "", m.nota || "", m === f.l[0] && f.j ? f.j.atraso : "", m === f.l[0] && f.j ? decTxt(horasDec(f.j.normal)) : "", m === f.l[0] && f.x ? decTxt(+f.x.horas) : ""]);
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + rows.map((r) => r.map(q).join(",")).join("\n")], { type: "text/csv" }));
   a.download = "marcaciones-" + (obra().nombre || "obra").replace(/[^\w-]+/g, "_") + "-" + fecha + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -246,6 +345,13 @@ document.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} confirma = ""; manual = false; return cargarObra(); }
   if (t.id === "fFecha") { const f = t.value || hoy(); fecha = f > hoy() ? hoy() : f; confirma = ""; return cargarDia(); }
+  if (t.dataset.dia) { for (const k of ["de", "ds", "da"]) { const el = document.querySelector(`[data-${k}="${t.dataset.dia}"]`); if (el) el.disabled = !t.checked; } return; }
+  if (t.dataset.horarioDe) {
+    const id = t.dataset.horarioDe, v = t.value || null;
+    const { error } = await sb.from("trabajadores").update({ horario_id: v }).eq("id", id);
+    if (error) { toast("No se pudo guardar: " + error.message); return render(); }
+    const x = trabs.find((y) => y.id === id); if (x) x.horario_id = v; return toast(v ? "Horario asignado" : "Queda sin horario");
+  }
   if (t.id === "fotoReg") {
     const f = t.files && t.files[0], id = fotoPara; t.value = ""; if (!f || !id) return;
     ocupado = "r" + id; render();
@@ -264,7 +370,7 @@ document.addEventListener("click", async (e) => {
   const reg = e.target.closest("[data-reg]"); if (reg) { fotoPara = reg.dataset.reg; return; }   // el <label> abre la cámara
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.ver) { const u = fotos[b.dataset.ver]; if (u) { $("#visor").innerHTML = `<img src="${u}" alt="Selfie de la marcación">`; $("#visor").hidden = false; } return; }
-  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); return; }
+  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; edH = null; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); return; }
   if (b.dataset.dia) { const f = sumar(fecha, +b.dataset.dia); if (f > hoy()) return; fecha = f; confirma = ""; return cargarDia(); }
   const pedir = (k) => { if (confirma !== k) { confirma = k; render(); return true; } confirma = ""; return false; };
   if (b.dataset.est) {
@@ -275,8 +381,56 @@ document.addEventListener("click", async (e) => {
     m.estado = b.dataset.est; confirma = ""; render(); return;
   }
   const a = b.dataset.act, id = b.dataset.id;
-  if (a !== "asistencia" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && confirma) confirma = "";
+  if (a !== "asistencia" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && confirma) confirma = "";
   if (a === "refrescar") return cargarDia();
+  if (a === "xAprobar") {
+    const f = filas().find((x) => x.id === id), horas = Number(String($("#x-" + id).value).replace(",", "."));
+    if (!f || !Number.isFinite(horas) || horas <= 0 || horas > 16) return toast("Escribe las horas extra a aprobar, por ejemplo 1,5");
+    const { error } = await sb.from("marcacion_extras").upsert({ trabajador_id: id, fecha, obra_id: obraId, horas, calculadas: horasDec(f.j ? f.j.extra : 0), aprobado_por: user.id, aprobado: new Date().toISOString() }, { onConflict: "trabajador_id,fecha" });
+    if (error) return toast("No se pudo aprobar: " + error.message);
+    toast("Hora extra aprobada"); return cargarDia();
+  }
+  if (a === "xQuitar") {
+    const { error } = await sb.from("marcacion_extras").delete().eq("trabajador_id", id).eq("fecha", fecha);
+    if (error) return toast("No se pudo quitar: " + error.message);
+    return cargarDia();
+  }
+  if (a === "hNuevo") { edH = { nombre: "", dias: Object.fromEntries([1, 2, 3, 4, 5].map((i) => [i, { e: "07:00", s: "16:00", alm: 60 }])), tolerancia_min: 5, extra_desde_min: 30, extra_redondeo_min: 30 }; return render(); }
+  if (a === "hEditar") { const h = horarios.find((x) => x.id === id); if (h) edH = JSON.parse(JSON.stringify(h)); return render(); }
+  if (a === "hCancelar") { edH = null; return render(); }
+  if (a === "hGuardar") {
+    const nombre = $("#hNombre").value.trim(), dias = {};
+    if (!nombre) return toast("Ponle un nombre al horario.");
+    for (let i = 1; i <= 7; i++) {
+      if (!document.querySelector(`[data-dia="${i}"]`).checked) continue;
+      const e = document.querySelector(`[data-de="${i}"]`).value, s2 = document.querySelector(`[data-ds="${i}"]`).value, alm = Math.round(Number(document.querySelector(`[data-da="${i}"]`).value) || 0);
+      if (!/^\d{2}:\d{2}$/.test(e) || !/^\d{2}:\d{2}$/.test(s2) || s2 <= e) return toast(DIAS[i - 1] + ": la salida debe ser después de la entrada.");
+      if (alm < 0 || alm > 180) return toast(DIAS[i - 1] + ": el almuerzo va de 0 a 180 minutos.");
+      dias[i] = { e, s: s2, alm };
+    }
+    if (!Object.keys(dias).length) return toast("Marca al menos un día laborable.");
+    const num = (sel, min, max, def) => { const n = Math.round(Number($(sel).value)); return Number.isFinite(n) && n >= min && n <= max ? n : def; };
+    const fila = { nombre, dias, tolerancia_min: num("#hTol", 0, 60, 5), extra_desde_min: num("#hDesde", 0, 240, 30), extra_redondeo_min: num("#hRed", 1, 60, 30) };
+    const q = edH.id ? sb.from("horarios").update(fila).eq("id", edH.id) : sb.from("horarios").insert(fila);
+    const { error } = await q;
+    if (error) return toast("No se pudo guardar: " + error.message);
+    edH = null; toast("Horario guardado");
+    const r = await sb.from("horarios").select("*").order("nombre"); if (!r.error) horarios = r.data || [];
+    return render();
+  }
+  if (a === "hBorrar") {
+    if (pedir("hb" + id)) return;
+    const { error } = await sb.from("horarios").delete().eq("id", id);
+    if (error) return toast("No se pudo eliminar: " + error.message);
+    horarios = horarios.filter((h) => h.id !== id); trabs.forEach((t) => { if (t.horario_id === id) t.horario_id = null; }); return render();
+  }
+  if (a === "hTodos") {
+    const v = $("#hTodos").value; if (!v) return toast("Elige el horario que quieres asignar.");
+    const ids = deObra().map((t) => t.id);
+    const { error } = await sb.from("trabajadores").update({ horario_id: v }).in("id", ids);
+    if (error) return toast("No se pudo asignar: " + error.message);
+    trabs.forEach((t) => { if (ids.includes(t.id)) t.horario_id = v; }); toast("Horario asignado a " + ids.length + " trabajadores"); return render();
+  }
   if (a === "manual") { manual = true; return render(); }
   if (a === "manualNo") { manual = false; return render(); }
   if (a === "manualOk") {
@@ -339,7 +493,7 @@ document.addEventListener("click", async (e) => {
   let saved = ""; try { saved = localStorage.getItem("dlv-obra") || ""; } catch (_) {}
   const qs = new URLSearchParams(location.search);
   obraId = (obras.find((o) => o.id === (qs.get("obra") || saved)) || obras[0] || {}).id || "";
-  if (["dia", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
+  if (["dia", "horarios", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
   $("#obraSel").innerHTML = obras.length ? obras.map((o) => `<option value="${esc(o.id)}"${o.id === obraId ? " selected" : ""}>${esc(o.nombre)}</option>`).join("") : `<option value="">Sin obras asignadas</option>`;
   await cargarObra();
   if (tab === "enlaces") cargarServicio();
