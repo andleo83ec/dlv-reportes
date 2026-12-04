@@ -88,6 +88,8 @@ function chipsMarca(m) {
   else if (m.modo !== "manual") c.push(`<span class="chip">Rostro sin comparar</span>`);
   if (m.epp && m.epp.casco !== null && m.epp.casco !== undefined) c.push(`<span class="chip ${m.epp.casco ? "ok" : "av"}">${m.epp.casco ? "Con casco" : "Sin casco"}</span>`);
   if (m.epp && m.epp.chaleco !== null && m.epp.chaleco !== undefined) c.push(`<span class="chip ${m.epp.chaleco ? "ok" : "av"}">${m.epp.chaleco ? "Con chaleco" : "Sin chaleco"}</span>`);
+  if (m.diferida) c.push(`<span class="chip av">Sin señal${m.recibida ? " · llegó " + (ymdEc(m.recibida) === m.fecha ? "" : fCorta(m.recibida) + " ") + hora(m.recibida) : ""}</span>`);
+  if (m.gps_falso) c.push(`<span class="chip mal">Ubicación simulada</span>`);
   if (m.estado === "anulada") c.push(`<span class="chip mal">Anulada</span>`);
   return c.join("");
 }

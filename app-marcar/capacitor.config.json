@@ -1,0 +1,15 @@
+{
+  "appId": "ec.dlv.marcar",
+  "appName": "Marcar DLV",
+  "webDir": "www",
+  "server": {
+    "url": "https://dlv-plataforma.aleon-181.workers.dev",
+    "appStartPath": "/marcar",
+    "androidScheme": "https",
+    "errorPath": "sin-conexion.html"
+  },
+  "android": {
+    "backgroundColor": "#f4f4f5",
+    "allowMixedContent": false
+  }
+}

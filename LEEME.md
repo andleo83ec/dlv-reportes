@@ -284,5 +284,23 @@ Notas:
 
 - **Zona:** se marca fuera de zona cuando la distancia supera el radio más la imprecisión del GPS (hasta 50 m). Una marcación fuera de zona no se bloquea: se guarda y queda por revisar.
 - **Datos personales:** la foto, la ubicación y el rostro son datos personales; el rostro es un dato biométrico. Conviene que cada trabajador firme un consentimiento antes de registrar su rostro. «Borrar rostro» elimina la foto de registro y su vector.
-- **Sin señal:** si no hay conexión, la pantalla guarda la selfie y deja reintentar, pero no marca sin red.
+- **Sin señal:** la marcación se guarda en el teléfono (selfie, hora y ubicación) y se envía sola al volver la conexión. Queda con la hora del teléfono, señalada como «Sin señal» y por revisar. El teléfono debe haber abierto el enlace con internet al menos una vez.
 - Pruebas del servidor: `node --test pruebas/marcar.test.mjs`.
+
+### App Android «Marcar DLV» (`app-marcar/`)
+
+Es la misma pantalla `/marcar` dentro de una app. Los cambios de esa pantalla no necesitan una app nueva. Añade:
+
+- **Cámara en vivo:** la selfie se toma dentro de la app, sin abrir la cámara del teléfono.
+- **Fijar esta pantalla** (modo quiosco): la tablet queda en la app y con la pantalla encendida. Android pide confirmar; para soltarla, el gesto habitual de Android (mantener Atrás y Recientes).
+- **Ubicación simulada:** si el teléfono usa una app de GPS falso, la marcación queda por revisar.
+
+Instalar:
+
+1. Descarga `MarcarDLV.apk` en GitHub → Releases → «Marcar DLV para Android (última)» y permite instalar desde esa fuente.
+2. Abre el enlace personal o de quiosco en Chrome y toca **Abrir en la app Marcar DLV**, o abre la app y pega el enlace.
+3. Acepta los permisos de cámara y ubicación.
+
+La app se compila sola en GitHub (Actions → «App Marcar Android») cuando cambia `app-marcar/`.
+
+**Firma:** mientras no exista el secreto `MARCAR_KEYSTORE` en GitHub (Settings → Secrets and variables → Actions), cada compilación lleva una firma distinta y para actualizar hay que desinstalar la app anterior, lo que borra el enlace guardado y las marcaciones sin enviar. El secreto es un almacén de claves de depuración en base64 (`keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000`, luego `base64 -w0 debug.keystore`). Para publicar en Play Store hará falta además una compilación de lanzamiento con su propia clave.
