@@ -1,4 +1,5 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-numpy
-opencv-python-headless>=4.9
+# Versiones fijas: la versión más reciente de FastAPI falló al arrancar en Render (error en su telemetría interna).
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+numpy>=1.26,<3
+opencv-python-headless==4.10.0.84
