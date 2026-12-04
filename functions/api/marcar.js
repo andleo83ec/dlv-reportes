@@ -10,7 +10,16 @@
 //
 // Las dos llamadas llevan el encabezado  X-Marca-Token: <enlace>
 // La hora la pone el servidor. La selfie se guarda en R2 y, si el servicio de rostros está configurado, se compara con la foto de registro.
-import { err, json, faltaConfig, sb, metros, numero, base64, leerFoto, hayRostros, rostros, resolver, ultimasDeHoy, siguiente, fechaEc, UUID } from "../../lib/marcacion.js";
+import { err, json, faltaConfig, sb, metros, numero, base64, leerFoto, hayRostros, rostros, resolver, ultimasDeHoy, siguiente, fechaEc, UUID,
+  leerHorarios, leerTurnos, resolverDia, minutosEc, aMin, avisarAtraso } from "../../lib/marcacion.js";
+import { clavesVapid, enviarUno } from "./push.js";
+
+// Envía una notificación a una lista de celulares suscritos
+async function enviarPush(env, subs, aviso, origen) {
+  if (!subs.length || !env.FOTOS) return;
+  const claves = await clavesVapid(env);
+  await Promise.all(subs.map((s) => enviarUno(claves, origen, s, aviso).catch(() => 0)));
+}
 
 const ESPERA_SEG = 60;            // evita la doble marcación por tocar dos veces
 const DIFERIDA_SEG = 120;         // si la selfie se tomó hace más de esto, la marcación se hizo sin señal
@@ -32,7 +41,10 @@ export async function onRequestGet({ request, env }) {
   if (res) return res;
   const uno = ctx.modo === "celular" ? ctx.trabajadores[0].id : "";
   const u = await ultimasDeHoy(env, ctx.obra.id, uno);
-  const ficha = (t) => ({ id: t.id, nombre: t.nombres, cargo: t.cargo || "", ultima: u[t.id] || null, siguiente: siguiente(u[t.id]), rostro: !!t.rostro_fecha });
+  const hoy = fechaEc(), ts = await leerTurnos(env, hoy, ctx.trabajadores.map((t) => t.id));
+  const hs = await leerHorarios(env, [...ctx.trabajadores.map((t) => t.horario_id), ...Object.values(ts).map((t) => t.horario_id)]);
+  const horarioHoy = (t) => { const r = resolverDia(hs, t.horario_id, ts[t.id], hoy); return r && r.d ? { e: r.d.e, s: r.d.s } : null; };
+  const ficha = (t) => ({ id: t.id, nombre: t.nombres, cargo: t.cargo || "", ultima: u[t.id] || null, siguiente: siguiente(u[t.id]), rostro: !!t.rostro_fecha, horario: horarioHoy(t) });
   return json({
     modo: ctx.modo, ahora: new Date().toISOString(), rostros: hayRostros(env),
     obra: { nombre: ctx.obra.nombre, lat: ctx.obra.lat, lng: ctx.obra.lng, radio_m: ctx.obra.radio_m },
@@ -40,7 +52,7 @@ export async function onRequestGet({ request, env }) {
   });
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, waitUntil }) {
   const { ctx, res } = await contexto(request, env);
   if (res) return res;
   const url = new URL(request.url);
@@ -101,6 +113,14 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  // Atraso: solo la primera entrada del día, contra el horario asignado al trabajador
+  let tarde = null;
+  if (tipo === "entrada" && !previas.some((m) => m.tipo === "entrada")) {
+    const dia = fechaEc(momento), turno = (await leerTurnos(env, dia, [trab.id]))[trab.id];
+    const r = resolverDia(await leerHorarios(env, [trab.horario_id, turno && turno.horario_id]), trab.horario_id, turno, dia);
+    if (r && r.d) { const min = minutosEc(momento) - aMin(r.d.e); if (min > r.tolerancia) tarde = min; }
+  }
+
   const motivos = [];
   if (fuera) motivos.push("Fuera de la zona de la obra");
   if (ctx.modo === "celular" && !hayGps) motivos.push("Sin ubicación");
@@ -111,7 +131,7 @@ export async function onRequestPost({ request, env }) {
   else if (rostroOk === false) motivos.push("El rostro no coincide con el registrado");
 
   const fila = {
-    id, ...(diferida ? { momento: momento.toISOString(), fecha: fechaEc(momento), diferida: true } : {}), recibida: new Date().toISOString(), gps_falso: gpsFalso,
+    id, atraso_min: tarde, ...(diferida ? { momento: momento.toISOString(), fecha: fechaEc(momento), diferida: true } : {}), recibida: new Date().toISOString(), gps_falso: gpsFalso,
     trabajador_id: trab.id, obra_id: ctx.obra.id, tipo, modo: ctx.modo, lat, lng, precision_m: acc, distancia_m: dist, fuera_zona: fuera,
     foto_key: key, rostro_ok: rostroOk, rostro_score: score, personas, epp, estado: motivos.length ? "revisar" : "ok", motivo: motivos.join(" · ") || null,
   };
@@ -121,5 +141,10 @@ export async function onRequestPost({ request, env }) {
     return err(500, "No se pudo guardar la marcación. Intenta de nuevo.");
   }
   const m = ins.data[0];
-  return json({ ok: true, tipo: m.tipo, momento: m.momento, estado: m.estado, motivos, nombre: trab.nombres, distancia_m: dist, fuera_zona: fuera, rostro_ok: rostroOk, diferida });
+  if (tarde && !diferida) {
+    const hh = new Date(momento.getTime() - 5 * 3600 * 1000).toISOString().slice(11, 16);
+    const tarea = avisarAtraso(env, new URL(request.url).origin, ctx.obra, trab, tarde, hh, (subs, aviso, origen) => enviarPush(env, subs, aviso, origen));
+    if (waitUntil) waitUntil(tarea); else await tarea;
+  }
+  return json({ ok: true, tipo: m.tipo, momento: m.momento, estado: m.estado, motivos, nombre: trab.nombres, distancia_m: dist, fuera_zona: fuera, rostro_ok: rostroOk, diferida, atraso_min: tarde });
 }

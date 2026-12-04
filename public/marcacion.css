@@ -47,3 +47,19 @@
 .visor{position:fixed;inset:0;z-index:20;background:rgba(10,10,12,.8);display:grid;place-items:center;padding:16px}
 .visor img{max-width:100%;max-height:100%;border-radius:12px}
 #main{display:flex;flex-direction:column;gap:12px}
+.segtabs.cuatro{grid-template-columns:repeat(4,1fr)}
+.extra{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;background:var(--soft);border-radius:var(--rs);padding:8px 10px}
+.extra .xh{max-width:150px}
+.semana{display:flex;flex-direction:column;gap:6px}
+.dia{display:grid;grid-template-columns:minmax(96px,1.3fr) 1fr 1fr 72px;gap:6px;align-items:center}
+.dia input[type=time],.dia input[type=number]{min-width:0;width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surface);color:inherit}
+.dia input:disabled{opacity:.4}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500}
+.chk input{width:18px;height:18px}
+.selh{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surface);color:inherit;max-width:100%;flex:0 1 220px}
+.todos{flex:1 1 200px}
+.renglon .txt{display:block}
+.dia.cab{font-size:.75rem;color:var(--muted)}
+.dia.cab span:first-child{visibility:hidden}
+@media (max-width:560px){.dia{grid-template-columns:1fr 1fr 76px}.dia .chk,.dia.cab span:first-child{grid-column:1/-1}.dia.cab span:first-child{display:none}.dia:not(.cab){padding-top:6px;border-top:1px solid var(--line)}}
+.errs{margin:0;padding-left:18px;font-size:.84rem;color:var(--bad);display:flex;flex-direction:column;gap:3px}

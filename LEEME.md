@@ -287,6 +287,27 @@ Notas:
 - **Sin señal:** la marcación se guarda en el teléfono (selfie, hora y ubicación) y se envía sola al volver la conexión. Queda con la hora del teléfono, señalada como «Sin señal» y por revisar. El teléfono debe haber abierto el enlace con internet al menos una vez.
 - Pruebas del servidor: `node --test pruebas/marcar.test.mjs`.
 
+### Horarios, atrasos y horas extra
+
+En **Marcación → Horarios** el administrador crea plantillas de horario (días laborables, entrada, salida y minutos de almuerzo por día) y se las asigna a cada trabajador, uno por uno o a toda la obra. Cambiar una plantilla actualiza a todos los que la tienen.
+
+Con horario asignado, el panel del día cuenta así:
+
+- **Horas normales:** desde la hora de entrada del horario hasta la de salida. Llegar antes no suma (entrada a las 7:00, llega 6:44: cuenta desde las 7:00). El almuerzo se descuenta cuando se trabajan más de 5 horas.
+- **Atraso:** si la primera entrada pasa la tolerancia (5 minutos por defecto), queda marcado en rojo y llega una notificación a los administradores y a los residentes de la obra que tengan los avisos activados.
+- **Salida anticipada:** se muestra cuando sale antes de la hora, pasada la tolerancia.
+- **Hora extra:** lo trabajado después de la hora de salida, a partir del mínimo configurado (30 minutos) y redondeado hacia abajo en tramos (30 minutos). Queda **por aprobar**: el residente o el administrador puede cambiar las horas antes de aprobarlas. En un día no laborable, todo lo trabajado es hora extra por aprobar.
+- **Pasar a asistencia:** presente si cumplió el 75 % de la jornada, medio día entre el 30 % y el 75 %, y pasa las horas extra aprobadas al rol de pagos. Los días no laborables no se pasan.
+
+**Cargar desde Excel.** En Horarios, «Descargar plantilla» entrega un archivo con los trabajadores de la obra y los días del mes elegido en la pestaña Día. Tiene dos hojas:
+
+- **Trabajadores:** Cédula, Nombres, Cargo, Teléfono, Obra, Horario y Jornal. Si la cédula ya existe se actualizan sus datos; si no, se crea el trabajador (necesita Nombres y Obra). Las celdas vacías no cambian nada.
+- **Turnos:** una fila por trabajador y una columna por fecha, para turnos que cambian de un día a otro. En cada celda va el nombre de un horario, unas horas como `07:00-16:00` (o `07:00-16:00/60` con el almuerzo), `Libre`, o `Fijo` para volver al horario fijo. El turno de una fecha manda sobre el horario fijo.
+
+Al subir el archivo se muestra qué se va a crear, actualizar y qué filas tienen problemas; nada se guarda hasta confirmar. Los turnos no cruzan la medianoche: la salida debe ser el mismo día que la entrada.
+
+Sin horario asignado se cuentan las horas entre entrada y salida, como antes. La tolerancia, el mínimo y el tramo de hora extra se configuran en cada plantilla.
+
 ### App Android «Marcar DLV» (`app-marcar/`)
 
 Es la misma pantalla `/marcar` dentro de una app. Los cambios de esa pantalla no necesitan una app nueva. Añade:
