@@ -24,6 +24,12 @@ SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS
 #   ANTHROPIC_API_KEY   clave de console.anthropic.com
 # Opcionales: ANTHROPIC_MODEL (por defecto claude-sonnet-5-5) · VERIFICACION_PDF_PUBLICO = "no" para que el QR no muestre el PDF
 
+# Marcación de asistencia (/marcar y /marcacion). Secretos:
+#   SUPABASE_SERVICE_KEY   Supabase → Project Settings → API → service_role (obligatorio para marcar)
+#   ROSTROS_URL            dirección del servicio de rostros (carpeta servicio-rostros/), por ejemplo https://rostros.midominio.com
+#   ROSTROS_CLAVE          la misma clave que se puso en el servicio de rostros
+# Sin ROSTROS_URL la marcación funciona igual: guarda la selfie como evidencia y no compara el rostro.
+
 # Parte C de la guía: cuando exista el Worker dlv-integraciones, quita los # de estas tres líneas
 # [[services]]
 # binding = "INTEGRACIONES"
