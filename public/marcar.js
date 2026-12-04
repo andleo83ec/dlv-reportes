@@ -2,6 +2,9 @@
 //   /marcar#<enlace personal>   el trabajador marca desde su celular, con GPS y selfie
 //   /marcar#<enlace de quiosco> teléfono o tablet fijo en la obra: cada trabajador toca su nombre y se toma la selfie
 // La hora, la zona y la comparación del rostro las decide el servidor (/api/marcar).
+// Sin señal: la selfie, la hora y la ubicación se guardan en el teléfono y se envían solas al volver la conexión.
+// Esta misma pantalla corre dentro de la app Android «Marcar DLV» (carpeta app-marcar/), que le añade
+// cámara en vivo, pantalla fijada para el quiosco y aviso de ubicación simulada.
 (function () {
 "use strict";
 const $ = (s) => document.querySelector(s);
@@ -10,24 +13,42 @@ const hora = (d) => new Date(d).toLocaleTimeString("es-EC", { timeZone: "America
 const ini = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("");
 const metros = (n) => (n >= 1000 ? (n / 1000).toFixed(1).replace(".", ",") + " km" : Math.round(n) + " m");
 function dist(a, b, c, d) { const R = 6371000, k = Math.PI / 180, x = (c - a) * k, y = (d - b) * k, h = Math.sin(x / 2) ** 2 + Math.cos(a * k) * Math.cos(c * k) * Math.sin(y / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16)));
+const guarda = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { return null; } };
+const VER = (document.currentScript && new URL(document.currentScript.src).searchParams.get("v")) || "";
+const APK = "https://github.com/andleo83ec/dlv-reportes/releases/download/marcar-android-ultima/MarcarDLV.apk";
 
-let token = "", ctx = null, desfase = 0, error = "", busca = "";
+// App Android (Capacitor): funciones que la web sola no tiene
+const cap = window.Capacitor, nativo = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
+const plug = (n) => (nativo && cap.Plugins && cap.Plugins[n]) || null;
+const esAndroid = /Android/i.test(navigator.userAgent);
+
+let token = "", ctx = null, desfase = 0, error = "", busca = "", sinRed = false;
 let gps = { estado: "buscando", lat: null, lng: null, acc: null, t: 0 };   // buscando | ok | negado | sin
 let elegido = null;        // trabajador que va a marcar
-let hoja = null;           // { tipo: "confirmar" | "enviando" | "listo" | "fallo", ... }
-let pendiente = null;      // { blob, trabajador, url } selfie tomada que aún no llega al servidor
+let hoja = null;           // { tipo: "confirmar" | "camara" | "enviando" | "listo" | "fallo", ... }
+let pendiente = null;      // selfie tomada que aún no llega al servidor ni a la cola
+let cola = [];             // marcaciones guardadas en el teléfono, a la espera de señal
+let sinVivo = false, flujo = null, fijada = false, enviandoCola = false;
 
 /* ---------- enlace ---------- */
+const sacaToken = (txt) => { const m = String(txt || "").toLowerCase().match(/(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/); return m ? m[1] : ""; };
 function leerToken() {
-  const t = (location.hash.replace(/^#/, "") || new URLSearchParams(location.search).get("t") || "").trim().toLowerCase();
-  if (/^[0-9a-f]{32}$/.test(t)) { try { localStorage.setItem("dlv-marca", t); } catch (_) {} return t; }
-  try { const g = localStorage.getItem("dlv-marca") || ""; if (/^[0-9a-f]{32}$/.test(g)) return g; } catch (_) {}
-  return "";
+  const t = sacaToken(location.hash) || sacaToken(new URLSearchParams(location.search).get("t"));
+  if (t) { guarda("dlv-marca", t); return t; }
+  return sacaToken(guarda("dlv-marca"));
+}
+function usarToken(t) {
+  if (!t || t === token) return;
+  token = t; guarda("dlv-marca", t); guarda("dlv-marca-ctx", null);
+  ctx = null; error = ""; elegido = null; hoja = null;
+  try { history.replaceState(null, "", "/marcar#" + t); } catch (_) {}
+  render(); iniciarGps(); cargar();
 }
 
 /* ---------- servidor ---------- */
-async function api(metodo, query, cuerpo) {
-  const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), 30000);
+async function api(metodo, query, cuerpo, ms) {
+  const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), ms || 25000);
   try {
     const r = await fetch("/api/marcar" + (query || ""), { method: metodo, headers: { "X-Marca-Token": token, ...(cuerpo ? { "Content-Type": "image/jpeg" } : {}) }, body: cuerpo, signal: ctl.signal, cache: "no-store" });
     let d = null; try { d = await r.json(); } catch (_) {}
@@ -38,20 +59,83 @@ async function api(metodo, query, cuerpo) {
     throw Object.assign(new Error("Sin conexión. Revisa la señal e intenta de nuevo."), { red: true });
   } finally { clearTimeout(reloj); }
 }
+// Aplica sobre la lista del servidor las marcaciones que siguen guardadas en el teléfono
+function aplicarCola() {
+  if (!ctx) return;
+  for (const it of cola) {
+    if (it.token !== token) continue;
+    const t = ctx.trabajadores.find((x) => x.id === it.trabajador.id);
+    if (t && (!t.ultima || new Date(t.ultima.momento) < new Date(it.tomada))) { t.ultima = { tipo: it.tipo, momento: it.tomada, pendiente: true }; t.siguiente = it.tipo === "entrada" ? "salida" : "entrada"; }
+  }
+  if (ctx.modo === "celular") elegido = ctx.trabajadores[0];
+}
 async function cargar() {
   try {
-    const d = await api("GET");
-    ctx = d; error = ""; desfase = new Date(d.ahora).getTime() - Date.now();
-    $("#obra").textContent = d.obra.nombre;
-    if (d.modo === "celular") elegido = d.trabajadores[0];
-  } catch (e) { if (!ctx) error = e.message; }
+    const d = await api("GET", "", null, 12000);
+    ctx = d; error = ""; sinRed = false; desfase = new Date(d.ahora).getTime() - Date.now();
+    guarda("dlv-marca-ctx", JSON.stringify({ token, desfase, ctx: d }));
+  } catch (e) {
+    if (e.red) {
+      sinRed = true;
+      if (!ctx) { try { const g = JSON.parse(guarda("dlv-marca-ctx") || "null"); if (g && g.token === token) { ctx = g.ctx; desfase = g.desfase || 0; } } catch (_) {} }
+      if (!ctx) error = "Sin conexión. La primera vez este teléfono necesita internet para abrir el enlace.";
+    } else { ctx = null; error = e.message; }
+  }
+  if (ctx) { $("#obra").textContent = ctx.obra.nombre; aplicarCola(); }
   render();
+  if (!sinRed) sincronizar();
 }
 
+/* ---------- cola sin señal (IndexedDB) ---------- */
+let bd = null;
+function abrirBd() {
+  return new Promise((ok) => {
+    try {
+      const r = indexedDB.open("dlv-marcar", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("cola", { keyPath: "id" });
+      r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); r.onblocked = () => ok(null);
+    } catch (_) { ok(null); }
+  });
+}
+function tx(modo, fn) {
+  return new Promise((ok, no) => {
+    if (!bd) return no(new Error("sin almacenamiento"));
+    const t = bd.transaction("cola", modo), s = t.objectStore("cola"), r = fn(s);
+    t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error("almacenamiento"));
+  });
+}
+async function leerCola() { try { cola = ((await tx("readonly", (s) => s.getAll())) || []).sort((a, b) => (a.tomada < b.tomada ? -1 : 1)); } catch (_) { cola = []; } }
+function consulta(it) {
+  const q = new URLSearchParams({ id: it.id, tomada: it.tomada, tipo: it.tipo });
+  if (it.modo === "quiosco") q.set("trabajador", it.trabajador.id);
+  if (it.lat !== null && it.lat !== undefined) { q.set("lat", it.lat.toFixed(6)); q.set("lng", it.lng.toFixed(6)); q.set("acc", String(Math.round(it.acc || 0))); }
+  if (it.falso) q.set("falso", "1");
+  return "?" + q.toString();
+}
+async function sincronizar(forzar) {
+  if (enviandoCola || !bd || !token) return;
+  enviandoCola = true; let cambio = false;
+  try {
+    for (const it of cola.slice()) {
+      if (it.token !== token || (it.error && !forzar)) continue;   // las rechazadas solo se reintentan a mano
+      try { await api("POST", consulta(it), it.blob, 40000); await tx("readwrite", (s) => s.delete(it.id)); cambio = true; }
+      catch (e) {
+        if (e.red) break;                                        // sigue sin señal: se intenta luego
+        if (e.status === 429) { await tx("readwrite", (s) => s.delete(it.id)); cambio = true; continue; }   // ya estaba registrada
+        it.error = e.message; try { await tx("readwrite", (s) => s.put(it)); } catch (_) {}                 // el servidor la rechazó
+      }
+    }
+  } finally { enviandoCola = false; }
+  await leerCola();
+  if (cambio && !hoja) await cargar(); else render();
+}
+const misPendientes = () => cola.filter((it) => it.token === token);
+
 /* ---------- ubicación ---------- */
+let vigia = null;
 function iniciarGps() {
-  if (!navigator.geolocation) { gps.estado = "sin"; return; }
-  navigator.geolocation.watchPosition(
+  if (vigia !== null || !navigator.geolocation) { if (!navigator.geolocation) gps.estado = "sin"; return; }
+  vigia = navigator.geolocation.watchPosition(
     (p) => { gps = { estado: "ok", lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; if (!hoja) render(); },
     (e) => { if (gps.estado !== "ok" || Date.now() - gps.t > 120000) { gps.estado = e.code === 1 ? "negado" : "sin"; if (!hoja) render(); } },
     { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 }
@@ -69,53 +153,86 @@ function htmlGps() {
   if (gps.estado === "sin") return `<span class="pastilla av">Sin señal de GPS</span>`;
   return `<span class="pastilla">Buscando tu ubicación…</span>`;
 }
+// La app Android avisa si el teléfono está entregando una ubicación simulada
+async function ubicacionFalsa() {
+  const p = plug("Dlv"); if (!p) return false;
+  try { const r = await Promise.race([p.ubicacionFalsa(), new Promise((ok) => setTimeout(() => ok(null), 1500))]); return !!(r && r.falsa); } catch (_) { return false; }
+}
 
 /* ---------- pantallas ---------- */
+const conVivo = () => nativo && !sinVivo && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// Botón que abre la cámara: en la app, cámara en vivo dentro de la pantalla; en el navegador, la cámara del teléfono
+const btnSelfie = (texto) => (conVivo() ? `<button type="button" class="btn pri" data-act="camara">${texto}</button>` : `<label for="cam" class="btn pri">${texto}</label>`);
+function htmlAvisos() {
+  const p = misPendientes(), malas = p.filter((it) => it.error);
+  let h = "";
+  if (p.length) h += `<div class="tarjeta pend"><div class="fila"><span class="pastilla av">${p.length === 1 ? "1 marcación guardada en este teléfono" : p.length + " marcaciones guardadas en este teléfono"}</span></div>
+    <p class="sub">${malas.length ? esc("El servidor no aceptó " + (malas.length === 1 ? "una" : malas.length) + ": " + malas[0].error) : "Se envían solas cuando vuelva la señal. No borres los datos de la app."}</p>
+    <div class="fila"><button type="button" class="btn chico" data-act="sincronizar">Enviar ahora</button>${malas.length ? `<button type="button" class="btn chico" data-act="descartar">Descartar las rechazadas</button>` : ""}</div></div>`;
+  else if (sinRed) h += `<p class="aviso">Sin conexión. Puedes marcar: se guarda en este teléfono y se envía al volver la señal.</p>`;
+  return h;
+}
+function txtUltima(u, largo) {
+  if (!u) return largo ? "Hoy no has marcado" : "Sin marcar";
+  const e = u.tipo === "entrada";
+  return (largo ? (e ? "En obra desde las " : "Saliste a las ") : (e ? "En obra · " : "Salió · ")) + hora(u.momento) + (u.pendiente ? " · por enviar" : "");
+}
 function vCelular() {
   const t = ctx.trabajadores[0], u = t.ultima;
   let aviso = "";
-  if (gps.estado === "negado") aviso = `<p class="aviso mal">El teléfono no deja leer tu ubicación. Actívala para este sitio en los ajustes del navegador. Si marcas así, queda para revisión.</p>`;
+  if (gps.estado === "negado") aviso = `<p class="aviso mal">El teléfono no deja leer tu ubicación. Actívala para ${nativo ? "esta app" : "este sitio"} en los ajustes. Si marcas así, queda para revisión.</p>`;
   else if (!gpsFresco()) aviso = `<p class="aviso">Sal a un lugar abierto y espera unos segundos. Si marcas sin ubicación, queda para revisión.</p>`;
-  return `
+  return `${htmlAvisos()}
   <div class="tarjeta">
     <h1>${esc(t.nombre)}</h1>
     <p class="sub">${esc(t.cargo)}${t.cargo ? " · " : ""}${esc(ctx.obra.nombre)}</p>
-    <div class="fila"><span class="pastilla ${u && u.tipo === "entrada" ? "ok" : ""}">${u ? (u.tipo === "entrada" ? "En obra desde las " : "Saliste a las ") + hora(u.momento) : "Hoy no has marcado"}</span></div>
+    <div class="fila"><span class="pastilla ${u && u.tipo === "entrada" ? "ok" : ""}">${txtUltima(u, true)}</span></div>
   </div>
   <div class="tarjeta"><span class="etq">Ubicación</span><div class="fila">${htmlGps()}</div>${aviso}</div>
-  <label for="cam" class="btn pri" id="btnSelfie">Tomar selfie y marcar ${t.siguiente}</label>
-  <p class="legal">Al marcar, DLV Construcciones registra tu foto, tu ubicación y la hora para el control de asistencia.</p>`;
+  ${btnSelfie("Tomar selfie y marcar " + t.siguiente)}
+  <p class="legal">Al marcar, DLV Construcciones registra tu foto, tu ubicación y la hora para el control de asistencia.</p>${htmlPie()}`;
 }
 function vQuiosco() {
   const q = busca.trim().toLowerCase();
   const lista = ctx.trabajadores.filter((t) => !q || t.nombre.toLowerCase().includes(q));
   if (!ctx.trabajadores.length) return `<p class="vacio">Esta obra no tiene trabajadores activos. Agrégalos en Personal.</p>`;
-  return `
+  return `${htmlAvisos()}
   <div class="tarjeta"><h2>Toca tu nombre para marcar</h2>
     ${ctx.trabajadores.length > 8 ? `<input class="buscar" id="buscar" type="search" placeholder="Buscar por nombre" value="${esc(busca)}" autocomplete="off">` : ""}</div>
   <div class="grilla" id="grilla">${htmlGrilla(lista)}</div>
-  <p class="legal">Al marcar, DLV Construcciones registra tu foto y la hora para el control de asistencia.</p>`;
+  <p class="legal">Al marcar, DLV Construcciones registra tu foto y la hora para el control de asistencia.</p>${htmlPie()}`;
 }
 function htmlGrilla(lista) {
   return lista.map((t) => { const u = t.ultima, dentro = u && u.tipo === "entrada";
-    return `<button type="button" class="persona" data-trab="${esc(t.id)}"><span class="ini">${esc(ini(t.nombre))}</span><b>${esc(t.nombre)}</b><span class="sub">${esc(t.cargo)}</span><span class="pastilla ${dentro ? "ok" : ""}">${u ? (dentro ? "En obra · " : "Salió · ") + hora(u.momento) : "Sin marcar"}</span></button>`;
+    return `<button type="button" class="persona" data-trab="${esc(t.id)}"><span class="ini">${esc(ini(t.nombre))}</span><b>${esc(t.nombre)}</b><span class="sub">${esc(t.cargo)}</span><span class="pastilla ${u && u.pendiente ? "av" : dentro ? "ok" : ""}">${txtUltima(u, false)}</span></button>`;
   }).join("") || `<p class="vacio">Nadie con ese nombre.</p>`;
+}
+// Pie: en la app, fijar la pantalla del quiosco; en el navegador de Android, pasar a la app
+function htmlPie() {
+  if (nativo) return ctx.modo === "quiosco" && plug("Dlv") ? `<div class="pie"><button type="button" class="btn chico" data-act="fijar">${fijada ? "Soltar la pantalla" : "Fijar esta pantalla"}</button></div>` : "";
+  if (!esAndroid) return "";
+  const abrir = "intent://abrir?t=" + token + "#Intent;scheme=dlvmarcar;package=ec.dlv.marcar;S.browser_fallback_url=" + encodeURIComponent(APK) + ";end";
+  return `<div class="pie"><a class="btn chico" href="${esc(abrir)}">Abrir en la app Marcar DLV</a></div>`;
 }
 function vHoja() {
   const el = $("#hoja");
   if (!hoja) { el.hidden = true; el.innerHTML = ""; return; }
+  if (hoja.tipo === "camara" && el.querySelector("video")) return;      // no se redibuja con el video encendido
   let h = "";
   if (hoja.tipo === "confirmar") {
     const t = elegido;
     h = `<h2>${esc(t.nombre)}</h2><p class="sub">${esc(t.cargo)}</p><p class="grande">Vas a marcar tu ${t.siguiente}</p>
-      <label for="cam" class="btn pri">Tomar selfie y marcar ${t.siguiente}</label><button type="button" class="btn" data-act="cerrar">No soy yo</button>`;
+      ${btnSelfie("Tomar selfie y marcar " + t.siguiente)}<button type="button" class="btn" data-act="cerrar">No soy yo</button>`;
+  } else if (hoja.tipo === "camara") {
+    h = `<h2>${esc(elegido.nombre)}</h2><video id="vivo" autoplay playsinline muted></video>
+      <button type="button" class="btn pri" data-act="foto">Tomar la foto y marcar ${elegido.siguiente}</button><button type="button" class="btn" data-act="cerrar">Cancelar</button>`;
   } else if (hoja.tipo === "enviando") {
     h = `<p class="grande">Registrando tu marcación…</p><p class="sub">No cierres esta pantalla.</p>`;
   } else if (hoja.tipo === "listo") {
-    const r = hoja.r, rev = r.estado === "revisar";
-    h = `${hoja.url ? `<img src="${hoja.url}" alt="Tu selfie">` : ""}<span class="signo ${rev ? "av" : ""}" aria-hidden="true">${rev ? "!" : "✓"}</span>
-      <p class="hora">${hora(r.momento)}</p><p class="grande">${r.tipo === "entrada" ? "Entrada" : "Salida"} registrada</p><p class="sub">${esc(r.nombre)}</p>
-      ${rev ? `<p class="aviso" style="text-align:left">Queda para revisión del residente: ${esc(r.motivos.join(" · ").toLowerCase())}.</p>` : ""}
+    const r = hoja.r, rev = r.estado === "revisar", gu = r.guardada;
+    h = `${hoja.url ? `<img src="${hoja.url}" alt="Tu selfie">` : ""}<span class="signo ${rev || gu ? "av" : ""}" aria-hidden="true">${gu ? "↑" : rev ? "!" : "✓"}</span>
+      <p class="hora">${hora(r.momento)}</p><p class="grande">${r.tipo === "entrada" ? "Entrada" : "Salida"} ${gu ? "guardada en el teléfono" : "registrada"}</p><p class="sub">${esc(r.nombre)}</p>
+      ${gu ? `<p class="aviso" style="text-align:left">No hay señal. Se enviará sola cuando vuelva la conexión y quedará para revisión del residente.</p>` : rev ? `<p class="aviso" style="text-align:left">Queda para revisión del residente: ${esc(r.motivos.join(" · ").toLowerCase())}.</p>` : ""}
       <button type="button" class="btn pri" data-act="cerrar">Listo</button>`;
   } else if (hoja.tipo === "fallo") {
     h = `<p class="grande">No se registró</p><p>${esc(hoja.msg)}</p>
@@ -126,50 +243,91 @@ function vHoja() {
 }
 function render() {
   const m = $("#main");
-  if (!token) m.innerHTML = `<div class="tarjeta"><h2>Falta tu enlace</h2><p>Abre esta página desde el enlace que te envió el residente de la obra por WhatsApp.</p></div>`;
-  else if (error) m.innerHTML = `<div class="tarjeta"><h2>No se pudo abrir</h2><p>${esc(error)}</p><button type="button" class="btn" data-act="recargar">Intentar de nuevo</button></div>`;
+  if (!token) m.innerHTML = `<div class="tarjeta"><h2>Falta tu enlace</h2><p>Pega aquí el enlace que te envió el residente de la obra por WhatsApp.</p>
+    <input class="buscar" id="pegar" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/marcar#…"><button type="button" class="btn pri" data-act="pegar">Abrir</button></div>`;
+  else if (error) m.innerHTML = `<div class="tarjeta"><h2>No se pudo abrir</h2><p>${esc(error)}</p><button type="button" class="btn" data-act="recargar">Intentar de nuevo</button><button type="button" class="btn chico" data-act="otro">Usar otro enlace</button></div>`;
   else if (!ctx) m.innerHTML = `<p class="vacio">Abriendo tu enlace…</p>`;
   else if (!$("#buscar") || document.activeElement !== $("#buscar")) m.innerHTML = ctx.modo === "celular" ? vCelular() : vQuiosco();
   else $("#grilla").innerHTML = htmlGrilla(ctx.trabajadores.filter((t) => t.nombre.toLowerCase().includes(busca.trim().toLowerCase())));
   vHoja();
 }
 
-/* ---------- selfie y envío ---------- */
+/* ---------- selfie ---------- */
+function aJpeg(fuente, ancho, alto) {
+  return new Promise((ok, no) => {
+    try {
+      const k = Math.min(1, 720 / Math.max(ancho, alto)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(ancho * k)); c.height = Math.max(1, Math.round(alto * k));
+      c.getContext("2d").drawImage(fuente, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? ok(b) : no(new Error("foto"))), "image/jpeg", 0.72);
+    } catch (e) { no(e); }
+  });
+}
 function reducir(file) {
   return new Promise((ok, no) => {
     const u = URL.createObjectURL(file), im = new Image();
-    im.onload = () => {
-      try {
-        const k = Math.min(1, 720 / Math.max(im.width, im.height)), c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
-        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
-        c.toBlob((b) => (b ? ok(b) : no(new Error("foto"))), "image/jpeg", 0.72);
-      } catch (e) { no(e); }
-    };
+    im.onload = () => { aJpeg(im, im.width, im.height).then(ok, no).finally(() => URL.revokeObjectURL(u)); };
     im.onerror = () => { URL.revokeObjectURL(u); no(new Error("foto")); };
     im.src = u;
   });
 }
+function apagarCamara() { if (flujo) { try { flujo.getTracks().forEach((t) => t.stop()); } catch (_) {} flujo = null; } }
+async function abrirCamara() {
+  if (!elegido) return;
+  try {
+    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+    hoja = { tipo: "camara" }; render();
+    const v = $("#vivo"); if (v) { v.srcObject = flujo; v.play().catch(() => {}); }
+  } catch (_) {
+    // sin permiso o sin cámara en vivo: se vuelve a la cámara del teléfono
+    apagarCamara(); sinVivo = true; if (hoja && hoja.tipo === "camara") hoja = ctx.modo === "quiosco" ? { tipo: "confirmar" } : null; render();
+  }
+}
+async function fotoDelVideo() {
+  const v = $("#vivo");
+  if (!v || !v.videoWidth) return;
+  let blob;
+  try { blob = await aJpeg(v, v.videoWidth, v.videoHeight); } catch (_) { apagarCamara(); hoja = { tipo: "fallo", msg: "No se pudo tomar la foto. Intenta de nuevo." }; return render(); }
+  apagarCamara(); tomada(blob);
+}
+function tomada(blob) {
+  pendiente = { id: uuid(), token, modo: ctx.modo, blob, trabajador: { id: elegido.id, nombre: elegido.nombre }, tipo: elegido.siguiente, tomada: new Date(Date.now() + desfase).toISOString(),
+    lat: gpsFresco() ? gps.lat : null, lng: gpsFresco() ? gps.lng : null, acc: gpsFresco() ? gps.acc : null, falso: false, url: URL.createObjectURL(blob) };
+  enviar();
+}
+
+/* ---------- envío ---------- */
 let tCierre;
+function mostrarListo(r, url) {
+  const h = hoja = { tipo: "listo", r, url };
+  clearTimeout(tCierre);
+  if (ctx && ctx.modo === "quiosco") tCierre = setTimeout(() => { if (hoja === h) cerrar(); }, 7000);
+}
 async function enviar() {
   if (!pendiente) return;
-  const p = pendiente, q = new URLSearchParams();
-  if (ctx.modo === "quiosco") q.set("trabajador", p.trabajador.id);
-  if (gpsFresco()) { q.set("lat", gps.lat.toFixed(6)); q.set("lng", gps.lng.toFixed(6)); q.set("acc", String(Math.round(gps.acc || 0))); }
-  hoja = { tipo: "enviando" }; render();
+  const p = pendiente;
+  hoja = { tipo: "enviando" }; vHoja();
+  if (p.lat !== null && !p.falso) p.falso = await ubicacionFalsa();
   try {
-    const r = await api("POST", "?" + q.toString(), p.blob);
-    pendiente = null;
-    const h = hoja = { tipo: "listo", r, url: p.url };
+    const r = await api("POST", consulta(p), p.blob);
+    pendiente = null; mostrarListo(r, p.url);
     await cargar();
-    clearTimeout(tCierre);
-    if (ctx.modo === "quiosco") tCierre = setTimeout(() => { if (hoja === h) cerrar(); }, 7000);
   } catch (e) {
-    if (!e.red) { pendiente = null; }               // el servidor lo rechazó: reintentar con la misma foto no sirve
+    if (e.red && bd) {
+      // sin señal: queda en el teléfono y se envía después
+      try {
+        const { url, ...it } = p; await tx("readwrite", (s) => s.put(it)); await leerCola();
+        pendiente = null; sinRed = true; aplicarCola();
+        mostrarListo({ guardada: true, tipo: p.tipo, momento: p.tomada, nombre: p.trabajador.nombre, estado: "revisar", motivos: [] }, url);
+        return render();
+      } catch (_) {}
+    }
+    if (!e.red) pendiente = null;               // el servidor la rechazó: reintentar con la misma foto no sirve
     hoja = { tipo: "fallo", msg: e.message }; render();
   }
 }
 function cerrar() {
+  apagarCamara();
   if (hoja && hoja.url) URL.revokeObjectURL(hoja.url);
   if (pendiente && pendiente.url) URL.revokeObjectURL(pendiente.url);
   hoja = null; pendiente = null; busca = "";
@@ -180,28 +338,53 @@ $("#cam").addEventListener("change", async (e) => {
   const f = e.target.files && e.target.files[0]; e.target.value = "";
   if (!f || !elegido || !ctx) return;
   hoja = { tipo: "enviando" }; render();
-  try { const blob = await reducir(f); pendiente = { blob, trabajador: elegido, url: URL.createObjectURL(blob) }; }
-  catch (_) { hoja = { tipo: "fallo", msg: "No se pudo leer la foto. Intenta de nuevo." }; return render(); }
-  enviar();
+  let blob;
+  try { blob = await reducir(f); } catch (_) { hoja = { tipo: "fallo", msg: "No se pudo leer la foto. Intenta de nuevo." }; return render(); }
+  tomada(blob);
 });
 
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   if (e.target.id === "hoja" && hoja && hoja.tipo !== "enviando") return cerrar();
   const b = e.target.closest("[data-trab],[data-act]"); if (!b) return;
   if (b.dataset.trab) { elegido = ctx.trabajadores.find((t) => t.id === b.dataset.trab) || null; if (elegido) { hoja = { tipo: "confirmar" }; render(); } return; }
-  if (b.dataset.act === "cerrar") return cerrar();
-  if (b.dataset.act === "reintentar") return enviar();
-  if (b.dataset.act === "recargar") { error = ""; render(); return cargar(); }
+  const a = b.dataset.act;
+  if (a === "cerrar") return cerrar();
+  if (a === "camara") return abrirCamara();
+  if (a === "foto") return fotoDelVideo();
+  if (a === "reintentar") return enviar();
+  if (a === "recargar") { error = ""; render(); return cargar(); }
+  if (a === "otro") { token = ""; guarda("dlv-marca", null); guarda("dlv-marca-ctx", null); ctx = null; error = ""; try { history.replaceState(null, "", "/marcar"); } catch (_) {} return render(); }
+  if (a === "pegar") { const t = sacaToken($("#pegar").value); if (t) usarToken(t); else { $("#pegar").value = ""; $("#pegar").placeholder = "Ese texto no trae un enlace válido"; } return; }
+  if (a === "sincronizar") { b.textContent = "Enviando…"; return sincronizar(true); }
+  if (a === "descartar") { for (const it of misPendientes().filter((x) => x.error)) { try { await tx("readwrite", (s) => s.delete(it.id)); } catch (_) {} } await leerCola(); return cargar(); }
+  if (a === "fijar") { const p = plug("Dlv"); if (!p) return; try { if (fijada) await p.soltar(); else await p.fijar(); fijada = !fijada; } catch (_) {} return render(); }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "buscar") { busca = e.target.value; render(); } });
+window.addEventListener("online", () => { if (token) cargar(); });
+window.addEventListener("hashchange", () => usarToken(sacaToken(location.hash)));
 
+/* ---------- arranque ---------- */
 function reloj() { $("#reloj").textContent = hora(Date.now() + desfase); }
-token = leerToken();
-reloj(); setInterval(reloj, 15000);
-render();
-if (token) {
-  iniciarGps(); cargar();
-  setInterval(() => { if (!hoja && document.visibilityState === "visible") cargar(); }, 60000);   // el quiosco se mantiene al día
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !hoja) cargar(); });
+// Guarda la pantalla en el teléfono para que abra sin señal
+function guardarPantalla() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (window.caches) caches.open("dlv-app-v1").then((c) => c.addAll(["/marcar", "/marcar.js?v=" + VER, "/marcar.css?v=" + VER])).catch(() => {});
 }
+// La app Android recibe el enlace cuando se abre desde «Abrir en la app»
+function escucharApp() {
+  const app = plug("App"); if (!app) return;
+  const usar = (u) => { const t = sacaToken(u && u.url); if (t) usarToken(t); };
+  try { app.getLaunchUrl().then(usar).catch(() => {}); app.addListener("appUrlOpen", usar); } catch (_) {}
+}
+(async () => {
+  token = leerToken();
+  reloj(); setInterval(reloj, 15000);
+  render(); guardarPantalla(); escucharApp();
+  bd = await abrirBd(); await leerCola();
+  setInterval(() => { if (token && !hoja && document.visibilityState === "visible") cargar(); }, 60000);   // el quiosco se mantiene al día y reintenta la cola
+  document.addEventListener("visibilitychange", () => { if (token && document.visibilityState === "visible" && !hoja) cargar(); });
+  if (!token) return render();
+  iniciarGps(); cargar();
+})();
 })();

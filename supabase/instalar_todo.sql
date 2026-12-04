@@ -2219,3 +2219,9 @@ begin
     where not exists (select 1 from public.programas where nombre = 'Marcación de asistencia');
   end if;
 end $$;
+
+
+-- Marcaciones hechas sin señal (app o web): llegan después, con la hora del teléfono, y quedan por revisar
+alter table public.marcaciones add column if not exists diferida  boolean not null default false;
+alter table public.marcaciones add column if not exists recibida  timestamptz;      -- cuándo llegó al servidor
+alter table public.marcaciones add column if not exists gps_falso boolean not null default false;   -- la app Android avisó ubicación simulada

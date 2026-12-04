@@ -49,7 +49,7 @@ function mundo({ rostros = null } = {}) {
     }
     if (metodo === "POST") {
       const f = JSON.parse(init.body);
-      if (tabla === "marcaciones") { Object.assign(f, { id: crypto.randomUUID(), momento: new Date().toISOString(), fecha: hoyEc() }); db.marcaciones.push(f); return Response.json([f]); }
+      if (tabla === "marcaciones") { const g = Object.assign({ id: crypto.randomUUID(), momento: new Date().toISOString(), fecha: hoyEc(), diferida: false }, f); db.marcaciones.push(g); db.marcaciones.sort((x, y) => (x.momento < y.momento ? -1 : 1)); return Response.json([g]); }
       db[tabla] = db[tabla].filter((x) => x.trabajador_id !== f.trabajador_id).concat(f); return new Response(null, { status: 201 });
     }
     if (metodo === "PATCH") { for (const f of db[tabla].filter(filtra)) Object.assign(f, JSON.parse(init.body)); return new Response(null, { status: 204 }); }
@@ -158,4 +158,35 @@ test("selfie sin cara queda para revisar", async () => {
   const { env } = mundo({ rostros: { caras: 0, vector: null, score: null, coincide: null } });
   const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
   assert.deepEqual(d.motivos, ["No se ve una cara en la selfie"]);
+});
+
+test("marcación sin señal: llega después con la hora del teléfono y queda por revisar", async () => {
+  const { env, db } = mundo();
+  const hace3h = new Date(Date.now() - 3 * 3600000).toISOString(), hace1h = new Date(Date.now() - 3600000).toISOString();
+  const ID = "66666666-6666-4666-8666-666666666666";
+  const q = (t, tipo, id) => EN_OBRA + "&tomada=" + encodeURIComponent(t) + "&tipo=" + tipo + (id ? "&id=" + id : "");
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, q(hace3h, "entrada", ID), JPEG), env })).json();
+  assert.equal(d.tipo, "entrada"); assert.equal(d.diferida, true); assert.equal(d.estado, "revisar"); assert.equal(d.momento, hace3h);
+  assert.equal(db.marcaciones[0].id, ID); assert.equal(db.marcaciones[0].diferida, true); assert.ok(db.marcaciones[0].recibida); assert.match(db.marcaciones[0].motivo, /sin señal/);
+  // el mismo envío repetido no duplica
+  const r = await (await marcar.onRequestPost({ request: pide("POST", T1, q(hace3h, "entrada", ID), JPEG), env })).json();
+  assert.equal(r.repetida, true); assert.equal(db.marcaciones.length, 1);
+  // la salida guardada después respeta el tipo que vio el trabajador
+  const d2 = await (await marcar.onRequestPost({ request: pide("POST", T1, q(hace1h, "salida"), JPEG), env })).json();
+  assert.equal(d2.tipo, "salida"); assert.equal(db.marcaciones.length, 2);
+  // y una marcación en línea posterior vuelve a ser entrada, con la hora del servidor
+  const d3 = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d3.tipo, "entrada"); assert.equal(d3.diferida, false); assert.equal(d3.estado, "ok");
+});
+test("hora recién tomada no cuenta como diferida; muy antigua se rechaza; GPS simulado queda por revisar", async () => {
+  const { env, db } = mundo();
+  const d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&falso=1&tomada=" + encodeURIComponent(new Date(Date.now() - 20000).toISOString()), JPEG), env })).json();
+  assert.equal(d.diferida, false); assert.equal(d.estado, "revisar"); assert.deepEqual(d.motivos, ["Ubicación simulada en el teléfono"]); assert.equal(db.marcaciones[0].gps_falso, true);
+  const { env: e2 } = mundo();
+  const viejo = new Date(Date.now() - 40 * 86400000).toISOString();
+  assert.equal((await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&tomada=" + encodeURIComponent(viejo), JPEG), env: e2 })).status, 410);
+  const { env: e3 } = mundo();
+  const futuro = new Date(Date.now() + 3600000).toISOString();
+  const d3 = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&tomada=" + encodeURIComponent(futuro), JPEG), env: e3 })).json();
+  assert.equal(d3.diferida, false); assert.match(d3.motivos.join(), /adelantado/);
 });

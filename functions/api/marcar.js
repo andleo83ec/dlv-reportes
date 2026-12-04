@@ -4,12 +4,17 @@
 //
 //   GET  /api/marcar                         -> a quién pertenece el enlace y qué toca marcar
 //   POST /api/marcar?lat=&lng=&acc=&trabajador=<id, solo quiosco>   cuerpo: selfie JPEG -> marcación registrada
+//        opcionales: id=<uuid de la marcación, para reintentar sin duplicar>
+//                    tomada=<ISO, hora en que se tomó la selfie> y tipo=entrada|salida -> marcación hecha sin señal
+//                    falso=1 -> el teléfono avisó que la ubicación es simulada (app Android)
 //
 // Las dos llamadas llevan el encabezado  X-Marca-Token: <enlace>
 // La hora la pone el servidor. La selfie se guarda en R2 y, si el servicio de rostros está configurado, se compara con la foto de registro.
-import { err, json, faltaConfig, sb, metros, numero, base64, leerFoto, hayRostros, rostros, resolver, ultimasDeHoy, siguiente, UUID } from "../../lib/marcacion.js";
+import { err, json, faltaConfig, sb, metros, numero, base64, leerFoto, hayRostros, rostros, resolver, ultimasDeHoy, siguiente, fechaEc, UUID } from "../../lib/marcacion.js";
 
-const ESPERA_SEG = 60; // evita la doble marcación por tocar dos veces
+const ESPERA_SEG = 60;            // evita la doble marcación por tocar dos veces
+const DIFERIDA_SEG = 120;         // si la selfie se tomó hace más de esto, la marcación se hizo sin señal
+const DIFERIDA_MAX_DIAS = 30;     // más vieja que esto no se acepta
 
 async function contexto(request, env) {
   const falta = faltaConfig(env);
@@ -48,10 +53,27 @@ export async function onRequestPost({ request, env }) {
   const foto = await leerFoto(request);
   if (foto.res) return foto.res;
 
-  const ult = (await ultimasDeHoy(env, ctx.obra.id, trab.id))[trab.id] || null;
-  if (ult && Date.now() - new Date(ult.momento).getTime() < ESPERA_SEG * 1000)
+  // Marcación hecha sin señal: llega después, con la hora en que se tomó la selfie (hora del teléfono)
+  const idPedido = (url.searchParams.get("id") || "").toLowerCase();
+  const id = UUID.test(idPedido) ? idPedido : crypto.randomUUID();
+  const tomada = new Date(url.searchParams.get("tomada") || "");
+  const atraso = Number.isFinite(tomada.getTime()) ? (Date.now() - tomada.getTime()) / 1000 : 0;
+  if (atraso > DIFERIDA_MAX_DIAS * 86400) return err(410, "Esta marcación es demasiado antigua para registrarse.");
+  const diferida = atraso > DIFERIDA_SEG, relojAdelantado = atraso < -DIFERIDA_SEG;
+  const momento = diferida ? tomada : new Date();
+  if (UUID.test(idPedido)) {      // reintento de una marcación que ya llegó
+    const ya = await sb(env, `marcaciones?id=eq.${id}&select=tipo,momento,estado,motivo`);
+    if (ya.ok && ya.data && ya.data[0]) return json({ ok: true, repetida: true, tipo: ya.data[0].tipo, momento: ya.data[0].momento, estado: ya.data[0].estado, motivos: ya.data[0].motivo ? ya.data[0].motivo.split(" · ") : [], nombre: trab.nombres });
+  }
+
+  const delDia = await sb(env, `marcaciones?obra_id=eq.${ctx.obra.id}&trabajador_id=eq.${trab.id}&fecha=eq.${fechaEc(momento)}&estado=neq.anulada&select=tipo,momento&order=momento.asc`);
+  const previas = ((delDia.ok && delDia.data) || []).filter((m) => new Date(m.momento).getTime() <= momento.getTime());
+  const ult = previas[previas.length - 1] || null;
+  if (ult && momento.getTime() - new Date(ult.momento).getTime() < ESPERA_SEG * 1000)
     return err(429, `Ya quedó registrada tu ${ult.tipo} hace un momento.`);
-  const tipo = siguiente(ult);
+  const tipoPedido = url.searchParams.get("tipo");
+  const tipo = diferida && (tipoPedido === "entrada" || tipoPedido === "salida") ? tipoPedido : siguiente(ult);
+  const gpsFalso = url.searchParams.get("falso") === "1";
 
   // Ubicación y zona
   const lat = numero(url.searchParams.get("lat"), -90, 90), lng = numero(url.searchParams.get("lng"), -180, 180);
@@ -62,8 +84,7 @@ export async function onRequestPost({ request, env }) {
   const fuera = dist !== null && dist > (ctx.obra.radio_m || 100) + Math.min(acc || 0, 50);
 
   // Selfie a R2
-  const d = new Date();
-  const key = `obras/${ctx.obra.id}/marcaciones/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}.jpg`;
+  const key = `obras/${ctx.obra.id}/marcaciones/${momento.getUTCFullYear()}/${String(momento.getUTCMonth() + 1).padStart(2, "0")}/${id}.jpg`;
   await env.FOTOS.put(key, foto.bytes, { httpMetadata: { contentType: "image/jpeg" } });
 
   // Rostro y YOLO (si el servicio está configurado y responde)
@@ -83,10 +104,14 @@ export async function onRequestPost({ request, env }) {
   const motivos = [];
   if (fuera) motivos.push("Fuera de la zona de la obra");
   if (ctx.modo === "celular" && !hayGps) motivos.push("Sin ubicación");
+  if (gpsFalso) motivos.push("Ubicación simulada en el teléfono");
+  if (diferida) motivos.push("Marcada sin señal, con la hora del teléfono");
+  if (relojAdelantado) motivos.push("El reloj del teléfono está adelantado");
   if (caras === 0) motivos.push("No se ve una cara en la selfie");
   else if (rostroOk === false) motivos.push("El rostro no coincide con el registrado");
 
   const fila = {
+    id, ...(diferida ? { momento: momento.toISOString(), fecha: fechaEc(momento), diferida: true } : {}), recibida: new Date().toISOString(), gps_falso: gpsFalso,
     trabajador_id: trab.id, obra_id: ctx.obra.id, tipo, modo: ctx.modo, lat, lng, precision_m: acc, distancia_m: dist, fuera_zona: fuera,
     foto_key: key, rostro_ok: rostroOk, rostro_score: score, personas, epp, estado: motivos.length ? "revisar" : "ok", motivo: motivos.join(" · ") || null,
   };
@@ -96,5 +121,5 @@ export async function onRequestPost({ request, env }) {
     return err(500, "No se pudo guardar la marcación. Intenta de nuevo.");
   }
   const m = ins.data[0];
-  return json({ ok: true, tipo: m.tipo, momento: m.momento, estado: m.estado, motivos, nombre: trab.nombres, distancia_m: dist, fuera_zona: fuera, rostro_ok: rostroOk });
+  return json({ ok: true, tipo: m.tipo, momento: m.momento, estado: m.estado, motivos, nombre: trab.nombres, distancia_m: dist, fuera_zona: fuera, rostro_ok: rostroOk, diferida });
 }

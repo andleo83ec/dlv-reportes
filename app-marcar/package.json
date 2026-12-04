@@ -1,0 +1,17 @@
+{
+  "name": "dlv-app-marcar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "App Marcar DLV para Android (Capacitor): abre la pantalla de marcación de la plataforma y le añade cámara en vivo, pantalla fijada para el quiosco y aviso de ubicación simulada",
+  "scripts": {
+    "android": "cap add android && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
