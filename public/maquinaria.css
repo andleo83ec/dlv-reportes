@@ -48,3 +48,6 @@
 .maq-pls .chip{letter-spacing:.03em}
 .maq-pls .chip.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .maq-flujo:not(.col) img{width:150px;height:150px}
+.maq-conf{flex:1 1 100%;grid-column:1/-1;margin-top:8px;padding:10px 12px;border:1px solid #c9c7bf;border-left:3px solid #6e6e6e;border-radius:8px;background:#fafaf7;display:flex;flex-direction:column;gap:6px}
+.maq-conf small{color:#6e6e6e}
+.porconf{color:#a15c00;font-weight:600}

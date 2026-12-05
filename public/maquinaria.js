@@ -24,7 +24,9 @@ function toast(m, ms) { const t = $("#toast"); t.textContent = m; t.hidden = fal
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "", subs = [], subId = "", plsSub = [];
 let equipos = [], volquetes = [], horas = [], viajes = [], cargado = false, sinTabla = false;
-let tab = "hoy", dia = hoy(), rubroViaje = "", flujo = null, ocupado = false;
+let tab = "hoy", dia = hoy(), rubroViaje = "", flujo = null, ocupado = false, pend = null;
+const conf = (h) => h.confirmado !== false; // las filas antiguas (sin columna) cuentan como confirmadas
+const porConf = (desde = per.desde, hasta = per.hasta) => horas.filter((h) => h.fecha >= desde && h.fecha <= hasta && !conf(h) && !h._cola);
 let per = { desde: "", hasta: hoy() }, comp = null;
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
@@ -144,7 +146,7 @@ const ubicacion = () => new Promise((res) => { if (!navigator.geolocation) retur
 const enPer = (f) => f >= per.desde && f <= per.hasta;
 function cuadro() {
   const q = {};
-  for (const h of horas.filter((x) => enPer(x.fecha))) { const e = equipos.find((x) => x.id === h.equipo_id); if (e && e.item_id) q[e.item_id] = (q[e.item_id] || 0) + num(h.horas); }
+  for (const h of horas.filter((x) => enPer(x.fecha) && conf(x))) { const e = equipos.find((x) => x.id === h.equipo_id); if (e && e.item_id) q[e.item_id] = (q[e.item_id] || 0) + num(h.horas); }
   for (const v of viajes.filter((x) => enPer(x.fecha))) q[v.item_id] = (q[v.item_id] || 0) + num(v.m3);
   const lineas = items().map((it) => ({ it, cant: r2(q[it.id] || 0), total: r2((q[it.id] || 0) * num(it.precio)) }));
   const sub_ = r2(lineas.reduce((t, l) => t + l.total, 0)), ivaP = num((sub() || {}).condiciones?.iva_pct ?? 15) || 0, iva = r2(sub_ * ivaP / 100);
@@ -163,7 +165,8 @@ function alertas(desde = per.desde, hasta = per.hasta) {
   const porDia = {};
   for (const h of horas.filter((x) => x.fecha >= desde && x.fecha <= hasta)) {
     const k = h.equipo_id + h.fecha; porDia[k] = (porDia[k] || 0) + num(h.horas);
-    if (!h.foto_key && !/respaldo/i.test(h.nota || "")) out.push({ tipo: "foto", f: h.fecha, t: `${eqNombre(h.equipo_id)}: ${nh(h.horas)} h el ${fmtF(h.fecha)} sin foto de la hoja firmada.` });
+    if (!conf(h)) out.push({ tipo: "conf", f: h.fecha, t: `${eqNombre(h.equipo_id)}: ${nh(h.horas)} h el ${fmtF(h.fecha)} por confirmar (no entran a la planilla).` });
+    else if (!h.foto_key && !/respaldo/i.test(h.nota || "")) out.push({ tipo: "foto", f: h.fecha, t: `${eqNombre(h.equipo_id)}: ${nh(h.horas)} h el ${fmtF(h.fecha)} sin foto de la hoja firmada.` });
   }
   for (const [k, v] of Object.entries(porDia)) if (v > 10) out.push({ tipo: "horas", f: k.slice(-10), t: `${eqNombre(k.slice(0, -10))}: ${nh(v)} h el ${fmtF(k.slice(-10))} (más de 10 h en un día).` });
   return out.sort((a, b) => (a.f < b.f ? 1 : -1));
@@ -212,8 +215,9 @@ function vHoy() {
   <details class="sec" open><summary><span class="num">${equipos.filter((e) => e.activo).length}</span><h2>Máquinas · horas del día</h2></summary><div class="body">
     ${equipos.filter((e) => e.activo).map((e) => { const t = hh.filter((x) => x.equipo_id === e.id).reduce((s, x) => s + num(x.horas), 0); return `
       <div class="maq-eq"><div><b>${esc(e.nombre)}</b><small>${t ? nh(t) + " h registradas" : "Sin horas hoy"}</small></div>
-        <div class="chips">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button type="button" class="chip" data-hr="${esc(e.id)}" data-n="${n}">${n}</button>`).join("")}<button type="button" class="chip" data-hr="${esc(e.id)}" data-n="0.5">+½</button></div></div>`; }).join("") || `<div class="muted">Sin máquinas configuradas.</div>`}
-    <p class="muted sm">Lo mejor es la foto de la hoja firmada: deja el respaldo y Claude lee las horas. Los botones sirven si no hay hoja.</p>
+        <div class="chips">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button type="button" class="chip${pend && pend.eq === e.id && pend.n === n && !pend.mas ? " on" : ""}" data-hr="${esc(e.id)}" data-n="${n}">${n}</button>`).join("")}<button type="button" class="chip${pend && pend.eq === e.id && pend.mas ? " on" : ""}" data-hr="${esc(e.id)}" data-n="0.5">+½</button></div>
+        ${pend && pend.eq === e.id ? cajaConf(e, t) : ""}</div>`; }).join("") || `<div class="muted">Sin máquinas configuradas.</div>`}
+    <p class="muted sm">Lo mejor es la foto de la hoja firmada: deja el respaldo y Claude lee las horas. Los botones sirven si no hay hoja, pero esas horas quedan por confirmar.</p>
   </div></details>
   ${listaDia(vh, hh)}`;
 }
@@ -221,8 +225,16 @@ function listaDia(vh, hh) {
   if (!vh.length && !hh.length) return "";
   return `<details class="sec" open><summary><h2>Registrado el ${fmtF(dia)}</h2></summary><div class="body"><div class="maq-lista">
     ${vh.map((v) => `<div class="maq-it">${v.foto_key ? `<img data-key="${esc(v.foto_key)}" alt="">` : `<span class="nf">+1</span>`}<div><b>${esc(v.placa)} · ${nh(v.m3)} m³</b><small>${hhmm(v.hora)} · ${esc((item(v.item_id) || {}).descripcion || "")}${v._cola ? " · pendiente de subir" : ""}</small></div>${puedeBorrar(v) ? `<button class="lnk" type="button" data-borrar="maq_viajes" data-id="${esc(v.id)}">Quitar</button>` : ""}</div>`).join("")}
-    ${hh.map((h) => `<div class="maq-it">${h.foto_key ? `<img data-key="${esc(h.foto_key)}" alt="">` : `<span class="nf">h</span>`}<div><b>${esc(eqNombre(h.equipo_id))} · ${nh(h.horas)} h</b><small>${h.foto_key ? "Con hoja firmada" : "Sin foto de hoja"}${h._cola ? " · pendiente de subir" : ""}</small></div>${puedeBorrar(h) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(h.id)}">Quitar</button>` : ""}</div>`).join("")}
+    ${hh.map((h) => `<div class="maq-it">${h.foto_key ? `<img data-key="${esc(h.foto_key)}" alt="">` : `<span class="nf">h</span>`}<div><b>${esc(eqNombre(h.equipo_id))} · ${nh(h.horas)} h</b><small>${h.foto_key ? "Con hoja firmada" : "Sin foto de hoja"}${h._cola ? " · pendiente de subir" : ""}${!conf(h) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div>${!conf(h) && esAdmin() && !h._cola ? `<button class="lnk" type="button" data-confirmar="${esc(h.id)}">Confirmar</button>` : ""}${puedeBorrar(h) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(h.id)}">Quitar</button>` : ""}</div>`).join("")}
   </div></div></details>`;
+}
+function cajaConf(e, t) {
+  const total = pend.mas ? t + 0.5 : pend.n;
+  return `<div class="maq-conf"><b>¿Registrar ${nh(total)} h de ${esc(e.nombre)} el ${diaS(dia)} ${fmtF(dia)}?</b>
+    ${t && !pend.mas ? `<small>Reemplaza las ${nh(t)} h ya registradas ese día.</small>` : ""}
+    <label class="fld"><span>${esAdmin() ? "Nota (opcional)" : "¿Quién confirma? (operador o residente)"}</span><input type="text" id="hNota" placeholder="${esAdmin() ? "Ej.: según parte del operador" : "Ej.: Juan Pérez, operador"}"></label>
+    <small>${esAdmin() ? "Quedan confirmadas y entran a la planilla." : "Sin la hoja firmada quedan <b>por confirmar</b>: no entran a la planilla hasta que el administrador las apruebe."}</small>
+    <div class="acts"><button class="btn primary" type="button" data-act="okHoras">Guardar</button><button class="btn" type="button" data-act="cancelar">Cancelar</button></div></div>`;
 }
 const puedeBorrar = (r) => !r._cola && (esAdmin() || (r.creado_por === user.id && Date.now() - new Date(r.creado).getTime() < 864e5));
 
@@ -265,12 +277,12 @@ function vRegistros() {
   const vs = viajes.filter((v) => enPer(v.fecha)), hs = horas.filter((h) => enPer(h.fecha));
   const dias = [...new Set([...vs.map((v) => v.fecha), ...hs.map((h) => h.fecha)])].sort().reverse(), al = alertas();
   return `${periodo()}
-  ${al.length ? `<details class="sec" open><summary><span class="num rojo">${al.length}</span><h2>Revisar</h2></summary><div class="body"><ul class="maq-al">${al.map((a) => `<li>${esc(a.t)}</li>`).join("")}</ul></div></details>` : `<div class="okline">Sin alertas en el período.</div>`}
+  ${al.length ? `<details class="sec" open><summary><span class="num rojo">${al.length}</span><h2>Revisar</h2></summary><div class="body"><ul class="maq-al">${al.map((a) => `<li>${esc(a.t)}</li>`).join("")}</ul>${esAdmin() && porConf().length ? `<div class="acts"><button class="btn primary" type="button" data-act="confTodas">Confirmar ${porConf().length === 1 ? "el registro pendiente" : "los " + porConf().length + " registros pendientes"}</button><span class="muted">Revisa antes que cuadren con lo que viste en obra.</span></div>` : ""}</div></details>` : `<div class="okline">Sin alertas en el período.</div>`}
   ${dias.map((f) => { const v = vs.filter((x) => x.fecha === f), h = hs.filter((x) => x.fecha === f), porPl = {};
     for (const x of v) { const k = x.placa + "|" + x.item_id; porPl[k] = porPl[k] || { placa: x.placa, item: x.item_id, n: 0, m3: 0, fotos: [] }; porPl[k].n++; porPl[k].m3 += num(x.m3); if (x.foto_key) porPl[k].fotos.push(x.foto_key); }
     return `<details class="sec"><summary><h2>${diaS(f)} ${fmtF(f)}</h2><span class="sum">${v.length} viajes · ${nh(v.reduce((t, x) => t + num(x.m3), 0))} m³ · ${nh(h.reduce((t, x) => t + num(x.horas), 0))} h</span></summary><div class="body">
       ${Object.values(porPl).map((p) => `<div class="maq-it"><span class="nf">${p.n}</span><div><b>${esc(p.placa)} · ${nh(p.m3)} m³</b><small>${esc((item(p.item) || {}).descripcion || "")}</small></div><div class="th">${p.fotos.slice(0, 3).map((k) => `<img data-key="${esc(k)}" alt="">`).join("")}</div></div>`).join("")}
-      ${h.map((x) => `<div class="maq-it"><span class="nf">h</span><div><b>${esc(eqNombre(x.equipo_id))} · ${nh(x.horas)} h</b><small>${x.foto_key ? "Con hoja firmada" : "Sin foto"}${x.nota ? " · " + esc(x.nota) : ""}</small></div><div class="th">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : ""}</div>${puedeBorrar(x) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(x.id)}">Quitar</button>` : ""}</div>`).join("")}
+      ${h.map((x) => `<div class="maq-it"><span class="nf">h</span><div><b>${esc(eqNombre(x.equipo_id))} · ${nh(x.horas)} h</b><small>${x.foto_key ? "Con hoja firmada" : "Sin foto"}${x.nota ? " · " + esc(x.nota) : ""}${!conf(x) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div><div class="th">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : ""}</div>${!conf(x) && esAdmin() && !x._cola ? `<button class="lnk" type="button" data-confirmar="${esc(x.id)}">Confirmar</button>` : ""}${puedeBorrar(x) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(x.id)}">Quitar</button>` : ""}</div>`).join("")}
       ${esAdmin() ? `<details class="maq-det"><summary>Ver viajes uno por uno</summary>${v.map((x) => `<div class="maq-it">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : `<span class="nf">+1</span>`}<div><b>${esc(x.placa)} · ${hhmm(x.hora)}</b><small>${nh(x.m3)} m³${x.lat ? " · con ubicación" : ""}</small></div><button class="lnk" type="button" data-borrar="maq_viajes" data-id="${esc(x.id)}">Quitar</button></div>`).join("")}</details>` : ""}
     </div></details>`; }).join("") || `<div class="empty">Sin registros en el período.</div>`}`;
 }
@@ -293,6 +305,7 @@ function vPlanilla() {
       <tr><td colspan="4">IVA ${nh(c.ivaP)} %</td><td>${money(c.iva)}</td>${comp ? `<td>${money(comp.iva)}</td><td></td>` : ""}</tr>
       <tr><td colspan="4"><b>Total</b></td><td><b>${money(c.total)}</b></td>${comp ? `<td><b>${money(comp.total)}</b></td><td class="${Math.abs(comp.total - c.total) > 0.5 ? "mal" : "bien"}"><b>${money(r2(comp.total - c.total))}</b></td>` : ""}</tr>
     </tfoot></table></div>
+    ${porConf().length ? `<div class="warnline">${nh(porConf().reduce((t, h) => t + num(h.horas), 0))} h por confirmar no están en el cuadro. ${esAdmin() ? "Confírmalas en Registros si son correctas." : "Las confirma el administrador."}</div>` : ""}
     ${al.length ? `<div class="warnline">${al.length} alerta(s) en el período: revísalas en Registros antes de aprobar.</div>` : ""}
   </div></details>
   <details class="sec" open><summary><h2>Comparar con la planilla del contratista</h2></summary><div class="body">
@@ -382,10 +395,10 @@ async function guardarViaje({ placa, m3, item_id, fecha, foto_key, pos, n = 1 })
     viajes.unshift({ ...r, creado: r.creado || new Date().toISOString() });
   }
 }
-async function guardarHoras(equipo_id, fecha, h, foto_key) {
+async function guardarHoras(equipo_id, fecha, h, foto_key, nota) {
   const s = sub(), ya = horas.filter((x) => x.equipo_id === equipo_id && x.fecha === fecha);
   if (foto_key && ya.length) { for (const x of ya) await sb.from("maq_horas").delete().eq("id", x.id); horas = horas.filter((x) => !ya.includes(x)); }
-  const r = await insertar("maq_horas", { subcontrato_id: s.id, obra_id: obraId, equipo_id, fecha, horas: num(h), foto_key: foto_key || null, leido_ia: !!foto_key, creado_por: user.id });
+  const r = await insertar("maq_horas", { subcontrato_id: s.id, obra_id: obraId, equipo_id, fecha, horas: num(h), foto_key: foto_key || null, leido_ia: !!foto_key, nota: nota || null, confirmado: !!foto_key || esAdmin(), creado_por: user.id });
   horas.unshift({ ...r, creado: r.creado || new Date().toISOString() });
 }
 
@@ -400,13 +413,15 @@ document.addEventListener("click", async (ev) => {
       toast(`Viaje registrado: ${vq.placa} · ${nh(vq.capacidad)} m³`); return render();
     }
     if (b.dataset.hr) {
-      const e = equipos.find((x) => x.id === b.dataset.hr), n = num(b.dataset.n);
+      const e = equipos.find((x) => x.id === b.dataset.hr), n = num(b.dataset.n), mas = b.dataset.n === "0.5";
       const ya = horas.filter((x) => x.equipo_id === e.id && x.fecha === dia);
-      if (n === 0.5 && ya.length) { const x = ya[0]; const { error } = await sb.from("maq_horas").update({ horas: num(x.horas) + 0.5 }).eq("id", x.id); if (error) throw error; x.horas = num(x.horas) + 0.5; }
-      else if (ya.length && !ya[0].foto_key) { const x = ya[0]; const { error } = await sb.from("maq_horas").update({ horas: n }).eq("id", x.id); if (error) throw error; x.horas = n; }
-      else if (ya.length && ya[0].foto_key) return toast("Ese día ya tiene la hoja firmada; corrige desde Registros.");
-      else await guardarHoras(e.id, dia, n, null);
-      toast(`${e.nombre}: ${nh(horas.filter((x) => x.equipo_id === e.id && x.fecha === dia).reduce((t, x) => t + num(x.horas), 0))} h el ${fmtF(dia)}`); return render();
+      if (ya.length && ya[0].foto_key) return toast("Ese día ya tiene la hoja firmada; corrige desde Registros.");
+      pend = { eq: e.id, n, mas }; return render();
+    }
+    if (b.dataset.confirmar) {
+      const { data, error } = await sb.from("maq_horas").update({ confirmado: true }).eq("id", b.dataset.confirmar).select().single(); if (error) throw error;
+      const i = horas.findIndex((x) => x.id === b.dataset.confirmar); if (i >= 0) horas[i] = { ...horas[i], ...data };
+      toast("Horas confirmadas: entran a la planilla."); return render();
     }
     if (b.dataset.borrar) {
       if (!confirm("¿Quitar este registro?")) return;
@@ -424,7 +439,29 @@ document.addEventListener("click", async (ev) => {
     if (b.dataset.elige) { flujo.placa = b.dataset.elige; flujo.sugerida = false; return render(); }
     if (b.dataset.fq) { const r = flujo.filas[+b.dataset.fq]; r.quitar = !r.quitar; return render(); }
     const a = b.dataset.act; if (!a) return;
-    if (a === "cancelar") { flujo = null; return render(); }
+    if (a === "cancelar") { flujo = null; pend = null; return render(); }
+    if (a === "okHoras") {
+      const e = equipos.find((x) => x.id === pend.eq), ya = horas.filter((x) => x.equipo_id === e.id && x.fecha === dia), nota = ($("#hNota").value || "").trim();
+      const total = pend.mas ? ya.reduce((t, x) => t + num(x.horas), 0) + 0.5 : pend.n;
+      if (!esAdmin() && !nota) return toast("Escribe quién confirma las horas (operador o residente).");
+      b.disabled = true;
+      if (ya.length) {
+        const cambio = { horas: total }; if (nota) cambio.nota = nota; cambio.confirmado = esAdmin();
+        const { data, error } = await sb.from("maq_horas").update(cambio).eq("id", ya[0].id).select().single(); if (error) throw error;
+        Object.assign(ya[0], data);
+        for (const x of ya.slice(1)) { await sb.from("maq_horas").delete().eq("id", x.id); horas = horas.filter((h) => h !== x); }
+      } else await guardarHoras(e.id, dia, total, null, nota);
+      pend = null;
+      toast(`${e.nombre}: ${nh(total)} h el ${fmtF(dia)}${esAdmin() ? " · confirmadas" : " · quedan por confirmar"}`); return render();
+    }
+    if (a === "confTodas") {
+      const ids = porConf().map((h) => h.id);
+      if (!confirm(`¿Confirmar ${ids.length} registro(s) de horas? Entrarán a la planilla.`)) return;
+      b.disabled = true;
+      const { data, error } = await sb.from("maq_horas").update({ confirmado: true }).in("id", ids).select(); if (error) throw error;
+      for (const d of data || []) { const i = horas.findIndex((x) => x.id === d.id); if (i >= 0) horas[i] = { ...horas[i], ...d }; }
+      toast(`${(data || []).length} registro(s) confirmados.`); return render();
+    }
     if (a === "okPlaca") {
       const placa = $("#fPlaca").value.trim(), m3 = num($("#fM3").value);
       if (!placa) return toast("Escribe la placa."); if (!m3) return toast("Indica los m³ del viaje."); if (!rubroViaje) return toast("Elige de qué rubro es el viaje.");
@@ -558,7 +595,7 @@ async function pdf() {
         .concat([{ v: ["Total con IVA", money(c.total), money(comp.total), money(r2(comp.total - c.total))], b: true }]));
   }
   bar((comp ? "3" : "2") + ". HORAS DE MÁQUINA POR DÍA");
-  const hs = horas.filter((h) => enPer(h.fecha)).slice().sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const hs = horas.filter((h) => enPer(h.fecha) && conf(h)).slice().sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
   tabla([["FECHA", 26, "l"], ["MÁQUINA", 96, "l"], ["HORAS", 24, "r"], ["RESPALDO", 40, "l"]], hs.map((h) => ({ v: [diaS(h.fecha) + " " + fmtF(h.fecha), eqNombre(h.equipo_id), nh(h.horas), h.foto_key ? "Hoja firmada (foto)" : "Sin foto"] })));
   bar((comp ? "4" : "3") + ". VIAJES DE VOLQUETE POR DÍA");
   const vs = viajes.filter((v) => enPer(v.fecha)), g = {};
