@@ -334,3 +334,13 @@ Instalar:
 La app se compila sola en GitHub (Actions → «App Marcar Android») cuando cambia `app-marcar/`.
 
 **Firma:** mientras no exista el secreto `MARCAR_KEYSTORE` en GitHub (Settings → Secrets and variables → Actions), cada compilación lleva una firma distinta y para actualizar hay que desinstalar la app anterior, lo que borra el enlace guardado y las marcaciones sin enviar. El secreto es un almacén de claves de depuración en base64 (`keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000`, luego `base64 -w0 debug.keystore`). Para publicar en Play Store hará falta además una compilación de lanzamiento con su propia clave.
+
+## Maquinaria y volquetes (`/maquinaria`)
+
+Para subcontratos de movimiento de tierras. Se configura una vez por subcontrato (Configurar): máquinas ligadas a los rubros por hora del contrato y volquetes con su placa y capacidad. En obra, desde el celular:
+- **Viaje de volquete:** foto de la placa → Claude la lee → suma la capacidad del volquete (m³) al rubro elegido (desalojo, subbase…). Sin señal o sin foto: botón **+1 viaje** por placa.
+- **Hoja de trabajo:** foto de la hoja firmada del contratista → Claude lee la máquina, las fechas y las horas → se confirman con un toque.
+- **Hoja de ruta:** foto de la hoja del volquete → registra los viajes que falten de ese día.
+
+Alertas: viaje repetido (misma placa en menos de 20 min), placa no registrada, m³ distintos a la capacidad, más de 10 h de máquina en un día, horas sin foto de la hoja. En **Planilla** se arma el cuadro del período, se sube la planilla del contratista (PDF o foto) para compararla línea por línea, se genera el PDF de respaldo con membrete y anexo de fotos, y se crea la planilla del subcontrato en borrador. SQL: `supabase/maquinaria.sql`.
+

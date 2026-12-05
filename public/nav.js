@@ -24,11 +24,12 @@
     docs: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
     propuestas: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18"/>',
     campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    maquinaria: '<path d="M3 17h11V9H8L5 13H3z"/><path d="M14 11h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
     salir: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/>'
   };
   const GRUPOS = [
     { h: "", it: [["/", "Inicio", "inicio"], ["/tablero", "Tablero", "tablero"]] },
-    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
+    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
     { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/marcacion", "Marcación", "marcacion"], ["/documentos", "Documentos", "docs"]] },
     { h: "Comercial", it: [["/propuestas", "Propuestas", "propuestas", true]] }
   ];

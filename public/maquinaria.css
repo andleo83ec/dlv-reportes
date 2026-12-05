@@ -1,0 +1,46 @@
+/* Maquinaria y volquetes: registro rápido en obra con fotos */
+.wrap{max-width:900px}
+.muted{color:var(--muted)} .muted.sm,.sm{font-size:.8rem}
+.maq-dia{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:12px 0}
+.maq-dia .fld{flex:0 0 170px}
+.maq-res{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--rs);padding:6px 12px;min-width:110px}
+.maq-res b{font-size:1.25rem;font-weight:700} .maq-res small{color:var(--muted);font-size:.74rem}
+.maq-acc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+@media (max-width:620px){.maq-acc{grid-template-columns:1fr}}
+.maq-btn{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:12px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:16px;box-shadow:var(--sh);cursor:pointer;color:var(--ink)}
+.maq-btn:first-child{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.maq-btn .ic{grid-row:1/3;font-size:1.6rem}
+.maq-btn b{font-size:1rem} .maq-btn small{opacity:.7;font-size:.8rem}
+.maq-rubro{margin-bottom:12px}
+.maq-vq,.maq-eq{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.maq-vq .pl{font-size:1.05rem;letter-spacing:.04em;min-width:86px}
+.maq-vq small{color:var(--muted)} .maq-vq .cnt{flex:1;color:var(--muted);font-size:.85rem}
+.maq-eq>div:first-child{flex:1 1 200px;display:flex;flex-direction:column} .maq-eq small{color:var(--muted);font-size:.78rem}
+.maq-eq .chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;min-width:34px;height:32px;padding:0 9px;font-weight:600;color:var(--ink)}
+.chip:active{background:var(--ink);color:var(--surface)}
+.maq-lista{display:flex;flex-direction:column}
+.maq-it{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.maq-it img{width:46px;height:46px;object-fit:cover;border-radius:8px;background:var(--soft);flex:none}
+.maq-it .nf{width:46px;height:46px;border-radius:8px;background:var(--soft);display:grid;place-items:center;font-weight:700;flex:none}
+.maq-it>div{flex:1;min-width:0;display:flex;flex-direction:column} .maq-it small{color:var(--muted);font-size:.78rem}
+.maq-it .th{flex:0 0 auto;flex-direction:row;gap:4px} .maq-it .th img{width:38px;height:38px}
+.maq-flujo{display:flex;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:var(--sh);align-items:flex-start}
+.maq-flujo.col{flex-direction:column}
+.maq-flujo img{width:120px;height:120px;object-fit:cover;border-radius:10px;background:var(--soft);flex:none}
+.maq-flujo img.grande{width:100%;height:auto;max-height:340px;object-fit:contain}
+.maq-flujo .frm{flex:1;display:flex;flex-direction:column;gap:10px;width:100%}
+.maq-filas{display:flex;flex-direction:column;gap:6px}
+.maq-fila{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.maq-fila input[type=date]{flex:0 0 160px} .maq-fila input[data-fh]{width:70px;text-align:right}
+.maq-fila em{font-style:normal;font-size:.76rem;color:var(--warn)} .maq-fila.off{opacity:.4}
+.maq-per{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0} .maq-per .fld{flex:0 0 170px}
+.maq-al{margin:0;padding-left:18px;font-size:.86rem;display:flex;flex-direction:column;gap:4px}
+.num.rojo{background:var(--bad-bg);color:var(--bad)}
+.maq-tb td.mal,.maq-tb tr.mal td{color:var(--bad)} .maq-tb td.bien{color:var(--ok)}
+.maq-tb td:nth-child(2){text-align:left}
+.maq-fin{margin:14px 0 6px}
+.maq-det summary{cursor:pointer;font-size:.82rem;color:var(--muted);margin-top:6px}
+.maq-cfg{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.4fr) auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.maq-cfg.v{grid-template-columns:minmax(0,1fr) 80px auto auto}
+@media (max-width:620px){.maq-cfg{grid-template-columns:1fr 1fr}.maq-cfg select{grid-column:1/-1}}

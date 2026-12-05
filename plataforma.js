@@ -10,9 +10,10 @@ import * as marcarRostro from "./functions/api/marcar/rostro.js";
 import * as integra from "./functions/api/integra/[[ruta]].js";
 import * as oficios from "./functions/api/oficios.js";
 import * as push from "./functions/api/push.js";
+import * as maquinaria from "./functions/api/maquinaria.js";
 import * as verificar from "./functions/v/[[ruta]].js";
 
-const rutas = { "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push };
+const rutas = { "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria };
 
 function manejador(mod, metodo) {
   const m = metodo.charAt(0) + metodo.slice(1).toLowerCase();
