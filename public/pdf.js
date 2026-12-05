@@ -59,24 +59,10 @@
     const H = (t) => ({ t, b: true, fill: LBL, al: "c", fs: 5.9 });
 
     function header(pg) {
-      const top = M, hh = 20, lw = 46, rw = 44;
-      doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, top, CW, hh);
-      doc.line(M + lw, top, M + lw, top + hh); doc.line(M + CW - rw, top, M + CW - rw, top + hh);
-      doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(22); doc.text("DLV", M + 5, top + 11);
-      doc.setFillColor(...AMB); doc.rect(M + 5, top + 12.3, 17, 1.1, "F");
-      doc.setFontSize(6.6); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, top + 16.2);
-      doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(85, 85, 85); doc.text("Cuenca - Ecuador", M + 5, top + 18.6);
-      const cx = M + lw + (CW - lw - rw) / 2;
-      doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("REPORTE DIARIO DE OBRA", cx, top + 9.5, { align: "center" });
-      doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85);
-      doc.text(pg === 1 ? "Hoja 1 de 2 · Datos y avance" : "Hoja 2 de 2 · Panel fotográfico", cx, top + 14, { align: "center" });
-      const x = M + CW - rw, rh = hh / 3;
-      [["CÓDIGO DE FORMATO", "DLV-FOR-RDO-01"], ["REVISIÓN", "Rev. 01 · nov-2026"], ["REPORTE N.°", "RDO-" + String(d.numero).padStart(4, "0")]].forEach(([k, v], i) => {
-        const yy = top + rh * i; if (i) doc.line(x, yy, M + CW, yy);
-        doc.setFont("helvetica", "normal"); doc.setFontSize(5.4); doc.setTextColor(85, 85, 85); doc.text(k, x + 1, yy + 2.4);
-        doc.setFont("helvetica", "bold"); doc.setFontSize(7.4); doc.setTextColor(...NAVY); doc.text(v, x + 1, yy + 5.6);
-      });
-      return tbl(top + hh + 1.5, [21, 35, 22, 22, 11, 19], [
+      const top = Membrete.encabezado(doc, { titulo: "REPORTE DIARIO DE OBRA", sub: pg === 1 ? "Hoja 1 de 2 · Datos y avance" : "Hoja 2 de 2 · Panel fotográfico",
+        meta: [["REPORTE N.°", "RDO-" + String(d.numero).padStart(4, "0")], ["FORMATO", "DLV-FOR-RDO-01 · Rev. 01"]], pagina: pg + " de 2", izq: M, der: M + CW });
+      doc.setLineWidth(0.15);
+      return tbl(top - 1, [21, 35, 22, 22, 11, 19], [
         [L("OBRA:"), o.nombre || "", L("FECHA:"), fmtF(d.fecha), L("DÍA:"), diaSemana(d.fecha)],
         [L("CLIENTE / PROPIETARIO:"), o.cliente || "", L("CONTRATO / PROFORMA:"), o.contrato || "", L("TURNO:"), d.turno || ""],
         [L("RESIDENTE DE OBRA:"), o.residente || "", L("FISCALIZADOR:"), o.fiscalizador || "", L("UBICACIÓN:"), o.ubicacion || ""],
@@ -95,11 +81,7 @@
       });
       return y + 3.2 + h;
     }
-    function footer(p) {
-      doc.setFont("helvetica", "normal"); doc.setFontSize(5.4); doc.setTextColor(120, 120, 120);
-      doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca", M, 290);
-      doc.text("Página " + p + " de 2", M + CW, 290, { align: "right" });
-    }
+    function footer() {}
 
     /* ---- Hoja 1 ---- */
     const di = diasInfo(o, d.fecha), cl = d.clima || {};
@@ -116,7 +98,7 @@
 
     y += 2; y = bar(y, "2. RECURSOS"); y = bar(y, "2.1 EQUIPOS", true);
     const eq = d.equipos || [], liv = eq.filter((e) => e.tipo === "liviano"), pes = eq.filter((e) => e.tipo === "pesado");
-    const nE = Math.max(6, liv.length, pes.length);
+    const nE = Math.max(5, liv.length, pes.length);
     const eqRows = [
       [{ t: "EQUIPOS LIVIANOS", b: true, fill: LBL, al: "c", span: 5 }, null, null, null, null, { t: "EQUIPOS PESADOS", b: true, fill: LBL, al: "c", span: 4 }, null, null, null],
       [H("N.°"), H("EQUIPO"), H("ESTADO"), H("HORAS"), H("CANT."), H("N.°"), H("EQUIPO"), H("ESTADO"), H("HORAS")],
@@ -125,7 +107,7 @@
     y = tbl(y, [4, 22, 10, 7, 6, 4, 26, 10, 7], eqRows);
 
     y = bar(y, "2.2 MANO DE OBRA", true);
-    const dir = d.directa || [], ind = d.indirecta || [], nP = Math.max(6, dir.length, ind.length), td = totPer(dir), ti = totPer(ind);
+    const dir = d.directa || [], ind = d.indirecta || [], nP = Math.max(5, dir.length, ind.length), td = totPer(dir), ti = totPer(ind);
     const pRows = [
       [{ t: "DIRECTA (DLV)", b: true, fill: LBL, al: "c", span: 4 }, null, null, null, { t: "INDIRECTA / SUBCONTRATOS", b: true, fill: LBL, al: "c", span: 4 }, null, null, null],
       [H("N.°"), H("CATEGORÍA"), H("N.° PERS."), H("HORAS"), H("N.°"), H("CATEGORÍA"), H("N.° PERS."), H("HORAS")],
@@ -135,7 +117,7 @@
     y = tbl(y, [4, 30, 8, 8, 4, 30, 8, 8], pRows);
 
     y += 2; y = bar(y, "3. ACTIVIDADES EJECUTADAS (código y nombre de rubro según presupuesto)");
-    const acts = (d.actividades || []).filter((a) => a.desc || a.cod), nA = Math.max(10, acts.length);
+    const acts = (d.actividades || []).filter((a) => a.desc || a.cod), nA = Math.max(8, acts.length);
     const aRows = [[H("CÓD."), H("RUBRO / DESCRIPCIÓN"), H("UBICACIÓN (piso, eje)"), H("UND"), H("CANT. DÍA"), H("ACUMULADO")]];
     for (let i = 0; i < nA; i++) { const a = acts[i]; aRows.push(a ? [a.cod || "", a.desc || "", a.ubic || "", { t: a.und || "", al: "c" }, { t: a.cant || "", al: "r" }, { t: r2(acumFn(a)), al: "r" }] : ["", "", "", "", "", ""]); }
     y = tbl(y, [7, 48, 22, 6, 9, 10], aRows);
@@ -156,14 +138,14 @@
     y += 2; y = bar(y, "6. NOVEDADES E INSTRUCCIONES DE FISCALIZACIÓN (retrasos, órdenes de cambio, pendientes)");
     const novs = (d.novedades || []).filter(Boolean), nN = Math.max(3, novs.length), nRows = [];
     for (let i = 0; i < nN; i++) nRows.push([{ t: i + 1, al: "c" }, novs[i] || ""]);
-    y = tbl(y, [3, 97], nRows, { rh: 4.3 });
+    y = tbl(y, [3, 97], nRows, { rh: 4 });
     firmas(y); footer(1);
 
     /* ---- Hoja 2 ---- */
     doc.addPage();
     y = header(2) + 1.5; y = bar(y, "7. PANEL FOTOGRÁFICO"); y += 1.5;
     const gap = 4, w = (CW - gap) / 2, cap = 3.6, firmH = 3.2 + 14 + 2.5;
-    const ph = (290 - 4 - firmH - y - 2 * gap) / 3 - cap;
+    const ph = (Membrete.fin(doc) - firmH - y - 2 * gap) / 3 - cap;
     const fotos = d.fotos || [];
     for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) {
       const n = r * 2 + c, x = M + c * (w + gap), top = y + r * (ph + cap + gap);

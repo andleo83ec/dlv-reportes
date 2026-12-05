@@ -350,18 +350,9 @@ function pdfRol() {
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   let pagina = 1;
   const header = () => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 48, M, M + 48, M + 18); doc.line(M + W - 52, M, M + W - 52, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.4); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text("ROL DE PAGOS N.° " + String(r.numero).padStart(2, "0"), M + 48 + (W - 100) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit((o.nombre || "") + " · personal de obra", W - 110), M + 48 + (W - 100) / 2, M + 13.2, { align: "center" });
-    [["PERÍODO", fmtF(r.desde) + " – " + fmtF(r.hasta)], ["ESTADO", EST_ROL[r.estado].toUpperCase()], ["PÁGINA", String(pagina)]].forEach(([k, v], i) => {
-      const x = M + W - 52, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Rol de pagos · aporte personal IESS " + nf(cfg.iess_personal) + " % · horas extra con recargo del " + nf(cfg.recargo_hx) + " %", M, 203);
-    return M + 21;
+    const yy = Membrete.encabezado(doc, { titulo: "ROL DE PAGOS N.° " + String(r.numero).padStart(2, "0"), sub: (o.nombre || "") + " · personal de obra", meta: [["PERÍODO", fmtF(r.desde) + " – " + fmtF(r.hasta)], ["ESTADO", EST_ROL[r.estado].toUpperCase()]], pagina, izq: M, der: M + W });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("Rol de pagos · aporte personal IESS " + nf(cfg.iess_personal) + " % · horas extra con recargo del " + nf(cfg.recargo_hx) + " %", M, Membrete.fin(doc) + 2.2);
+    return yy;
   };
   const cols = [["N.°", 7, "c"], ["CÉDULA", 19, "l"], ["NOMBRES", 46, "l"], ["CARGO", 26, "l"], ["DÍAS", 10, "r"], ["H.EXT.", 10, "r"], ["JORNAL", 15, "r"], ["BONOS", 15, "r"], ["T. INGRESOS", 19, "r"], ["IESS", 15, "r"], ["ANTICIPOS", 16, "r"], ["OTROS DESC.", 16, "r"], ["LÍQUIDO", 19, "r"], ["FIRMA", 24, "c"]];
   const head = (yy) => { let x = M; doc.setFillColor(...NAVY); doc.rect(M, yy, W, 6.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(255, 255, 255);
@@ -369,7 +360,7 @@ function pdfRol() {
   let y = head(header());
   const fila = (vals, opt = {}) => {
     const h = opt.h || 8;
-    if (y + h > 196) { doc.addPage("a4", "landscape"); pagina++; y = head(header()); }
+    if (y + h > Membrete.fin(doc)) { doc.addPage("a4", "landscape"); pagina++; y = head(header()); }
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y, W, h, "F"); }
     doc.setDrawColor(200, 200, 200); doc.line(M, y + h, M + W, y + h);
     let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(6.6); doc.setTextColor(30, 30, 30);
@@ -378,7 +369,7 @@ function pdfRol() {
   };
   lineas.forEach(({ l, c }, i) => fila([String(i + 1), l.ced || "", l.n + (l.iess ? "" : " (sin IESS)"), l.cargo || "", nf(num(l.dias), 1), num(l.hx) ? nf(num(l.hx), 1) : "", money(num(l.jornal)), num(l.bonos) ? money(num(l.bonos)) : "", money(c.bruto), money(c.iess), num(l.anticipos) ? money(num(l.anticipos)) : "", num(l.desc) ? money(num(l.desc)) : "", money(c.liquido), ""]));
   fila(["", "", "TOTALES", t.n + " trabajadores", nf(t.dias, 1), t.hx ? nf(t.hx, 1) : "", "", "", money(t.bruto), money(t.iess), money(t.anticipos), money(t.desc), money(t.liquido), ""], { bold: true, fill: SUB, h: 6 });
-  if (y + 52 > 196) { doc.addPage("a4", "landscape"); pagina++; y = header(); }
+  if (y + 52 > Membrete.fin(doc)) { doc.addPage("a4", "landscape"); pagina++; y = header(); }
   y += 5;
   const bw = 92;
   doc.setFillColor(...NAVY); doc.rect(M, y, bw, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.setTextColor(255, 255, 255); doc.text("COSTO DEL ROL PARA DLV", M + 2, y + 3.8);

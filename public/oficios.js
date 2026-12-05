@@ -147,7 +147,6 @@ function hoja(o, ob) {
     ? `<div class="sello"><div class="q" id="qrHoja"></div><div>Firmado electrónicamente por:<br><b>${esc(o.certificado_info || o.firmante_nombre || "")}</b><br>${esc(fmtFH(o.firmado_en))}<br>${esc(o.codigo)}</div></div>`
     : `<div class="ph">Aquí irá la firma electrónica con código QR</div>`;
   return `<div class="hojawrap"><div class="hoja">${o.estado === "anulado" ? '<div class="anul">ANULADO</div>' : ""}
-    <div class="hc"><b>DLV CONSTRUCCIONES<span>CÍA. LTDA.</span></b><small>Ingeniería · Construcción · Gerencia de proyectos</small></div>
     <div class="hp">Proyecto: ${esc(ob.nombre || "")}</div>
     <div class="der">${esc(fechaLarga(ob.ciudad, o.fecha_emision))}</div>
     <div class="der cod">Oficio N.º ${o.codigo ? esc(o.codigo) : '<span style="color:#b8892e">[se asigna al emitir]</span>'}</div>
@@ -161,7 +160,7 @@ function hoja(o, ob) {
     <div><b>${esc(o.firmante_nombre || "")}</b></div><div>${esc(o.firmante_cargo || "")}</div>
     <div style="font-size:9px;color:#6b7280;margin-bottom:10px">DLV CONSTRUCCIONES CÍA. LTDA.</div>
     ${o.anexos ? `<div style="font-size:9px"><b>Anexos:</b> ${esc(o.anexos)}</div>` : ""}${o.con_copia ? `<div style="font-size:9px"><b>c.c.:</b> ${esc(o.con_copia)}</div>` : ""}
-    <div class="pie">Av. Primero de Mayo y Av. de las Américas · Cuenca, Ecuador<br><i>Documento firmado electrónicamente. Verifique su autenticidad escaneando el código QR.</i></div>
+    <div class="pie"><i>Documento firmado electrónicamente. Verifique su autenticidad escaneando el código QR.</i></div>
   </div></div>`;
 }
 

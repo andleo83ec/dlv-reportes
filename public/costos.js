@@ -373,22 +373,13 @@ function pdf() {
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   let pagina = 1, y;
   const header = (sub) => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 44, M, M + 44, M + 18); doc.line(M + W - 46, M, M + W - 46, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.2); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text("INFORME DE COSTOS DE OBRA", M + 44 + (W - 90) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(o.nombre + " · " + sub, W - 96), M + 44 + (W - 90) / 2, M + 13.2, { align: "center" });
-    [["FECHA", fmtF(hoy())], ["AVANCE PLANILLADO", pct(k.avance * 100, 1)], ["PÁGINA", String(pagina)]].forEach(([kk, v], i) => {
-      const x = M + W - 46, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(kk, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Control de costos · valores en USD sin IVA · uso interno", M, 289);
-    return M + 22;
+    const yy = Membrete.encabezado(doc, { titulo: "INFORME DE COSTOS DE OBRA", sub: o.nombre + " · " + sub, meta: [["FECHA", fmtF(hoy())], ["AVANCE PLANILLADO", pct(k.avance * 100, 1)]], pagina, izq: M, der: M + W });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("Control de costos · valores en USD sin IVA · uso interno", M, Membrete.fin(doc) + 2.2);
+    return yy;
   };
-  const titulo = (t) => { if (y + 12 > 280) { doc.addPage(); pagina++; y = header("continuación"); } doc.setFillColor(...NAVY); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.4); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, y + 3.8); y += 5.5; };
+  const titulo = (t) => { if (y + 12 > Membrete.fin(doc) - 2) { doc.addPage(); pagina++; y = header("continuación"); } doc.setFillColor(...NAVY); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.4); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, y + 3.8); y += 5.5; };
   const fila = (cols, vals, opt = {}) => {
-    if (y + 5.4 > 282) { doc.addPage(); pagina++; y = header("continuación"); if (opt.head) { opt.head(); } }
+    if (y + 5.4 > Membrete.fin(doc)) { doc.addPage(); pagina++; y = header("continuación"); if (opt.head) { opt.head(); } }
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y, W, 5.4, "F"); }
     doc.setDrawColor(210, 210, 210); doc.line(M, y + 5.4, M + W, y + 5.4);
     let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(opt.size || 7);

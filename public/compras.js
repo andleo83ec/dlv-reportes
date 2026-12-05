@@ -641,16 +641,8 @@ function pdfBase(orient, titulo, sub, meta) {
   const L = orient === "landscape", M = L ? 10 : 12, W = L ? 277 : 186, H = L ? 210 : 297, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], SUB = [232, 231, 227], LBL = [243, 242, 239];
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   const P = { doc, M, W, H, NAVY, SUB, LBL, GRID, fit, pagina: 1, y: 0 };
-  P.header = () => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 44, M, M + 44, M + 18); doc.line(M + W - 50, M, M + W - 50, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.2); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text(titulo, M + 44 + (W - 94) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(sub, W - 100), M + 44 + (W - 94) / 2, M + 13.2, { align: "center" });
-    meta.concat([["PÁGINA", String(P.pagina)]]).slice(0, 3).forEach(([k, v], i) => { const x = M + W - 50, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy); doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4); doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(fit(v, 30), M + W - 1.5, yy + 4, { align: "right" }); });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca", M, H - 7);
-    P.y = M + 22; return P.y;
-  };
+  P.header = () => { P.y = Membrete.encabezado(doc, { titulo, sub, meta, pagina: P.pagina, izq: M, der: M + W }); return P.y; };
+  P.fin = () => Membrete.fin(doc);
   P.nueva = () => { doc.addPage("a4", orient); P.pagina++; return P.header(); };
   P.datos = (pares) => { doc.setFontSize(7); pares.forEach(([k, v], i) => { const x = M + (i % 2) * (W / 2), yy = P.y + Math.floor(i / 2) * 6; doc.setFillColor(...LBL); doc.rect(x, yy, 30, 6, "F"); doc.setDrawColor(...GRID); doc.rect(x, yy, W / 2, 6); doc.setFont("helvetica", "bold"); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4); doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(fit(v || "—", W / 2 - 34), x + 32, yy + 4); }); P.y += Math.ceil(pares.length / 2) * 6 + 4; };
   P.tabla = (cols, filas, opt = {}) => {
@@ -658,7 +650,7 @@ function pdfBase(orient, titulo, sub, meta) {
     head();
     for (const fr of filas) {
       const f = Array.isArray(fr) ? { vals: fr } : fr, vals = f.vals, h = 5.4; // ojo: un arreglo tiene .fill, por eso se envuelve
-      if (P.y + h > H - 12) { P.nueva(); head(); }
+      if (P.y + h > P.fin()) { P.nueva(); head(); }
       if (f.fill) { doc.setFillColor(...f.fill); doc.rect(M, P.y, W, h, "F"); }
       doc.setDrawColor(210, 210, 210); doc.line(M, P.y + h, M + W, P.y + h);
       let x = M; doc.setFont("helvetica", f.bold ? "bold" : "normal"); doc.setFontSize(opt.size || 6.8);
@@ -667,8 +659,8 @@ function pdfBase(orient, titulo, sub, meta) {
     }
     P.y += 3;
   };
-  P.texto = (t) => { if (!t) return; doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(60, 60, 60); const ls = doc.splitTextToSize(t, W); if (P.y + ls.length * 3.4 > H - 12) P.nueva(); doc.text(ls, M, P.y + 2); P.y += ls.length * 3.4 + 3; };
-  P.firmas = (lista) => { const fw = (W - 8 * (lista.length - 1)) / lista.length; if (P.y + 30 > H - 10) P.nueva(); const y = Math.max(P.y + 4, H - 48); lista.forEach(([t, n], i) => { const x = M + i * (fw + 8); doc.setFillColor(...NAVY); doc.rect(x, y, fw, 4.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(255, 255, 255); doc.text(t, x + fw / 2, y + 3.1, { align: "center" }); doc.setDrawColor(...GRID); doc.rect(x, y + 4.5, fw, 22); doc.setFont("helvetica", "normal"); doc.setFontSize(6.4); doc.setTextColor(60, 60, 60); doc.text(fit(n || "Nombre / firma", fw - 4), x + 2, y + 24.5); }); };
+  P.texto = (t) => { if (!t) return; doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(60, 60, 60); const ls = doc.splitTextToSize(t, W); if (P.y + ls.length * 3.4 > P.fin()) P.nueva(); doc.text(ls, M, P.y + 2); P.y += ls.length * 3.4 + 3; };
+  P.firmas = (lista) => { const fw = (W - 8 * (lista.length - 1)) / lista.length; if (P.y + 30 > P.fin()) P.nueva(); const y = Math.max(P.y + 4, P.fin() - 28); lista.forEach(([t, n], i) => { const x = M + i * (fw + 8); doc.setFillColor(...NAVY); doc.rect(x, y, fw, 4.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(255, 255, 255); doc.text(t, x + fw / 2, y + 3.1, { align: "center" }); doc.setDrawColor(...GRID); doc.rect(x, y + 4.5, fw, 22); doc.setFont("helvetica", "normal"); doc.setFontSize(6.4); doc.setTextColor(60, 60, 60); doc.text(fit(n || "Nombre / firma", fw - 4), x + 2, y + 24.5); }); };
   P.guardar = (name) => { const blob = doc.output("blob"), file = new File([blob], name, { type: "application/pdf" }); if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: name }).catch((e) => { if (e.name !== "AbortError") doc.save(name); }); else doc.save(name); };
   P.header();
   return P;

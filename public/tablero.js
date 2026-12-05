@@ -212,18 +212,8 @@ async function informe() {
   const M = 12, W = 186, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], LBL = [243, 242, 239];
   let y = 0, page = 1;
   const fit = (s, w) => { s = String(s ?? ""); while (s && doc.getTextWidth(s) > w) s = s.slice(0, -2) + "…"; return s; };
-  const header = () => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 44, M, M + 44, M + 18); doc.line(M + W - 44, M, M + W - 44, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.2); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text("INFORME SEMANAL DE OBRA", M + 44 + (W - 88) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(o.nombre, W - 92), M + 44 + (W - 88) / 2, M + 13.5, { align: "center" });
-    [["SEMANA", fmtF(ini)], ["AL", fmtF(fin)], ["PÁGINA", String(page)]].forEach(([k, v], i) => { const x = M + W - 44, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4); doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" }); });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca", M, 290);
-    y = M + 22;
-  };
-  const need = (h) => { if (y + h > 282) { doc.addPage(); page++; header(); } };
+  const header = () => { y = Membrete.encabezado(doc, { titulo: "INFORME SEMANAL DE OBRA", sub: o.nombre, meta: [["SEMANA", fmtF(ini)], ["AL", fmtF(fin)]], pagina: page, izq: M, der: M + W }); };
+  const need = (h) => { if (y + h > Membrete.fin(doc)) { doc.addPage(); page++; header(); } };
   const bar = (t) => { need(14); doc.setFillColor(...NAVY); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.4); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, y + 3.9); y += 7; };
   const par = (t, size = 8) => { doc.setFont("helvetica", "normal"); doc.setFontSize(size); doc.setTextColor(30, 30, 30); for (const l of doc.splitTextToSize(String(t || ""), W - 4)) { need(4.2); doc.text(l, M + 2, y + 3.2); y += 4; } y += 1.5; };
   const tabla = (heads, widths, rows, al = []) => {

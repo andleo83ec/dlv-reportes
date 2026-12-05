@@ -276,6 +276,27 @@ def nombre_certificado(signer) -> str:
 # ----------------------------------------------------------------------------
 # Programa principal
 # ----------------------------------------------------------------------------
+def instalar_fuentes_din():
+    """Instala (solo para este usuario de Windows) la letra DIN de la imagen corporativa, si falta.
+    Así Word y LibreOffice arman el oficio con la misma letra que la papelería."""
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+        destino = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"
+        destino.mkdir(parents=True, exist_ok=True)
+        clave = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
+        for archivo, nombre in (("DIN-Light.ttf", "DIN Light (TrueType)"), ("DIN-Medium.ttf", "DIN Medium (TrueType)")):
+            origen = Path(__file__).with_name("membrete") / archivo
+            final = destino / archivo
+            if origen.exists() and not final.exists():
+                shutil.copyfile(origen, final)
+                winreg.SetValueEx(clave, nombre, 0, winreg.REG_SZ, str(final))
+                print(f"Letra corporativa instalada: {archivo}")
+    except Exception as e:  # sin la letra el oficio igual se arma, con la que Windows tenga
+        print(f"(No se pudo instalar la letra DIN: {e})")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Agente de firma de oficios · Plataforma DLV")
     ap.add_argument("--config", default=str(AQUI / "config.json"))
@@ -286,6 +307,7 @@ def main():
 
     cfg = cargar_config(Path(args.config))
     print("Plataforma DLV · Oficios · Agente de firma\n")
+    instalar_fuentes_din()
     s = Sesion(cfg)
     s.login(getpass.getpass(f"Contraseña de la plataforma DLV ({cfg['email']}): "))
 

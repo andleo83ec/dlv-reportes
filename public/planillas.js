@@ -337,25 +337,11 @@ function generarPDF() {
   const fit = (s, w) => { s = String(s ?? ""); while (s && doc.getTextWidth(s) > w) s = s.slice(0, -2) + "…"; return s; };
   let pagina = 1;
   function header(sub) {
-    const hh = 18;
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, hh); doc.line(M + 48, M, M + 48, M + hh); doc.line(M + W - 52, M, M + W - 52, M + hh);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5);
-    doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.4); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(13); doc.text("ESTADO DE PAGO N.° " + String(d.numero).padStart(2, "0"), M + 48 + (W - 100) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(sub, M + 48 + (W - 100) / 2, M + 13.2, { align: "center" });
-    const x = M + W - 52;
-    [["FECHA", fmtF(d.fecha)], ["PERÍODO", d.desde ? fmtF(d.desde) + " – " + fmtF(d.hasta) : "—"], ["ESTADO", ESTADOS[d.estado].toUpperCase()]].forEach(([k, v], i) => {
-      const yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    return M + hh + 3;
+    return Membrete.encabezado(doc, { titulo: "ESTADO DE PAGO N.° " + String(d.numero).padStart(2, "0"), sub, meta: [["FECHA", fmtF(d.fecha)], ["PERÍODO", d.desde ? fmtF(d.desde) + " – " + fmtF(d.hasta) : "—"], ["ESTADO", ESTADOS[d.estado].toUpperCase()]], pagina, izq: M, der: M + W });
   }
   function footer() {
     doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120);
-    doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca · " + (o.nombre || ""), M, 203);
-    doc.text("Página " + pagina, M + W, 203, { align: "right" });
+    doc.text(o.nombre || "", M, Membrete.fin(doc) + 2.2);
   }
   // --- Hoja 1: carátula ---
   let y = header("Carátula y resumen económico");
@@ -396,7 +382,7 @@ function generarPDF() {
   y += 5;
   if (d.config.nota) { const ls = doc.splitTextToSize("Observaciones: " + d.config.nota, W); doc.text(ls.slice(0, 3), M, y + 2); y += ls.slice(0, 3).length * 3.4 + 1; }
   // firmas
-  const fy = Math.max(y + 4, 168), fw = (W - 16) / 3;
+  const fy = Math.max(y + 4, Membrete.fin(doc) - 25), fw = (W - 16) / 3;
   [["ELABORADO · DLV CONSTRUCCIONES", o.gerente || "Gerente de proyecto"], ["REVISADO · FISCALIZACIÓN", o.fiscalizador || ""], ["APROBADO · MANDANTE", o.cliente || ""]].forEach(([tt, n], i) => {
     const x = M + i * (fw + 8);
     doc.setFillColor(...NAVY); doc.rect(x, fy, fw, 4, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.4); doc.setTextColor(255, 255, 255); doc.text(tt, x + fw / 2, fy + 2.8, { align: "center" });
@@ -416,7 +402,7 @@ function generarPDF() {
   y = nuevaHoja();
   let cap = null;
   const linea = (vals, opt = {}) => {
-    if (y + RH > 198) y = nuevaHoja();
+    if (y + RH > Membrete.fin(doc)) y = nuevaHoja();
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y, W, RH, "F"); }
     doc.setDrawColor(210, 210, 210); doc.line(M, y + RH, M + W, y + RH);
     let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(6.2); doc.setTextColor(30, 30, 30);

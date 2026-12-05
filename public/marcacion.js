@@ -449,23 +449,13 @@ function pdfTabla(op) {
   if (!window.jspdf) return toast("No se pudo cargar el generador de PDF. Revisa la conexión y recarga la página.");
   const land = op.orient === "landscape", doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: op.orient });
   { const _t = doc.text.bind(doc), _l = (s) => (typeof s === "string" ? s.replace(/[−–]/g, "-").replace(/…/g, "...") : s); doc.text = (s, ...a) => _t(Array.isArray(s) ? s.map(_l) : _l(s), ...a); }
-  const M = 10, W = land ? 277 : 190, FIN = land ? 194 : 281, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], SUB = [232, 231, 227];
+  const M = 10, W = land ? 277 : 190, FIN = Membrete.fin(doc), NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], SUB = [232, 231, 227];
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   let pagina = 1, y = 0;
   const header = () => {
-    const izq = 40, der = 50, cx = M + izq + (W - izq - der) / 2;
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + izq, M, M + izq, M + 18); doc.line(M + W - der, M, M + W - der, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(5.6); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(land ? 12.5 : 11.5); doc.text(op.titulo, cx, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(op.sub, W - izq - der - 6), cx, M + 13.2, { align: "center" });
-    [["PERÍODO", op.periodo], ["EMITIDO", fCortaF(hoy())], ["PÁGINA", String(pagina)]].forEach(([k, v], i) => {
-      const x = M + W - der, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(fit(v, der - 18), M + W - 1.5, yy + 4, { align: "right" });
-    });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text(doc.splitTextToSize(op.pie, W).slice(0, 2), M, FIN + 5);
-    return M + 22;
+    const yy = Membrete.encabezado(doc, { titulo: op.titulo, sub: op.sub, meta: [["PERÍODO", op.periodo], ["EMITIDO", fCortaF(hoy())]], pagina, izq: M, der: M + W });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); if (op.pie) doc.text(doc.splitTextToSize(op.pie, 70).slice(0, 2), M, FIN + 2.2);
+    return yy;
   };
   const nueva = () => { doc.addPage("a4", op.orient); pagina++; y = header(); };
   y = header();

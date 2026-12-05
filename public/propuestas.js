@@ -253,23 +253,13 @@ function pdf() {
   const M = 12, W = 186, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], LBL = [243, 242, 239], SUB = [232, 231, 227];
   let y = 0, page = 1;
   const fit = (s, w) => { s = String(s ?? ""); while (s && doc.getTextWidth(s) > w) s = s.slice(0, -2) + "…"; return s; };
-  const header = (t) => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 44, M, M + 44, M + 18); doc.line(M + W - 44, M, M + W - 44, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.2); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12); doc.text(t, M + 44 + (W - 88) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(fit(p.nombre, W - 92), M + 44 + (W - 88) / 2, M + 13.5, { align: "center" });
-    [["CÓDIGO", p.codigo || ""], ["FECHA", fmtF(p.presentada || hoy())], ["PÁGINA", String(page)]].forEach(([a, b], i) => { const x = M + W - 44, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(a, x + 1.5, yy + 4); doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(fit(b, 26), M + W - 1.5, yy + 4, { align: "right" }); });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca · 099 950 1112", M, 290);
-    y = M + 22;
-  };
+  const header = (t) => { y = Membrete.encabezado(doc, { titulo: t, sub: p.nombre, meta: [["CÓDIGO", p.codigo || ""], ["FECHA", fmtF(p.presentada || hoy())]], pagina: page, izq: M, der: M + W }); };
   let titulo = "PRESUPUESTO REFERENCIAL";
-  const need = (h) => { if (y + h > 282) { doc.addPage(); page++; header(titulo); } };
+  const need = (h) => { if (y + h > Membrete.fin(doc)) { doc.addPage(); page++; header(titulo); } };
   const cols = [["CÓD.", 16, "l"], ["DESCRIPCIÓN", 82, "l"], ["UND", 12, "c"], ["CANT.", 22, "r"], ["P. UNIT.", 24, "r"], ["TOTAL", 30, "r"]];
   const head = () => { need(12); let x = M; doc.setFillColor(...NAVY); doc.rect(M, y, W, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.4); doc.setTextColor(255, 255, 255);
     for (const [h, w, al] of cols) { doc.text(h, al === "r" ? x + w - 1.5 : al === "c" ? x + w / 2 : x + 1.5, y + 4, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); x += w; } y += 6; };
-  const linea = (vals, opt = {}) => { const ls = doc.splitTextToSize(String(vals[1] ?? ""), cols[1][1] - 3); const h = Math.max(5, ls.length * 3.4 + 1.6); if (y + h > 282) { doc.addPage(); page++; header(titulo); head(); }
+  const linea = (vals, opt = {}) => { const ls = doc.splitTextToSize(String(vals[1] ?? ""), cols[1][1] - 3); const h = Math.max(5, ls.length * 3.4 + 1.6); if (y + h > Membrete.fin(doc)) { doc.addPage(); page++; header(titulo); head(); }
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y, W, h, "F"); } doc.setDrawColor(215, 215, 215); doc.line(M, y + h, M + W, y + h);
     let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(7); doc.setTextColor(30, 30, 30);
     cols.forEach(([, w, al], i) => { const v = i === 1 ? ls : vals[i]; if (v != null && v !== "") doc.text(v, al === "r" ? x + w - 1.5 : al === "c" ? x + w / 2 : x + 1.5, y + 3.6, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); x += w; }); y += h; };

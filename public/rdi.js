@@ -264,22 +264,9 @@ function nuevoDoc(titulo, codigo, fecha) {
   const M = 12, W = 186, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], LBL = [243, 242, 239];
   const o = obra();
   const P = { doc, M, W, NAVY, GRID, LBL, y: 0, page: 1 };
-  P.header = () => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 44, M, M + 44, M + 18); doc.line(M + W - 44, M, M + W - 44, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.2); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12); doc.text(titulo, M + 44 + (W - 88) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(P.fit(o.nombre || "", W - 92), M + 44 + (W - 88) / 2, M + 13.5, { align: "center" });
-    [["CÓDIGO", codigo], ["FECHA", fmtF(fecha)], ["PÁGINA", String(P.page)]].forEach(([k, v], i) => {
-      const x = M + W - 44, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Av. Primero de Mayo y Av. de las Américas, Cuenca", M, 290);
-    P.y = M + 22;
-  };
+  P.header = () => { P.y = Membrete.encabezado(doc, { titulo, sub: o.nombre || "", meta: [["CÓDIGO", codigo], ["FECHA", fmtF(fecha)]], pagina: P.page, izq: M, der: M + W }); };
   P.fit = (s, w) => { s = String(s ?? ""); while (s && doc.getTextWidth(s) > w) s = s.slice(0, -2) + "…"; return s; };
-  P.need = (h) => { if (P.y + h > 282) { doc.addPage(); P.page++; P.header(); } };
+  P.need = (h) => { if (P.y + h > Membrete.fin(doc)) { doc.addPage(); P.page++; P.header(); } };
   P.bar = (t) => { P.need(12); doc.setFillColor(...NAVY); doc.rect(M, P.y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.4); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, P.y + 3.9); P.y += 7; };
   P.kv = (pares) => {
     doc.setFontSize(7.2);

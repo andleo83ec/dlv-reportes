@@ -371,20 +371,8 @@ function generarPDF() {
   const M = 10, W = 277, NAVY = [58, 61, 64], AMB = [169, 165, 157], GRID = [150, 150, 150], LBL = [243, 242, 239], SUB = [232, 231, 227];
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   let pagina = 1;
-  const header = (sub) => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 48, M, M + 48, M + 18); doc.line(M + W - 52, M, M + W - 52, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.4); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text("PLANILLA DE SUBCONTRATO N.° " + String(d.numero).padStart(2, "0"), M + 48 + (W - 100) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text(sub, M + 48 + (W - 100) / 2, M + 13.2, { align: "center" });
-    [["FECHA", fmtF(d.fecha)], ["PERÍODO", d.desde ? fmtF(d.desde) + " – " + fmtF(d.hasta) : "—"], ["CONTRATO", "SC-" + String(s.numero).padStart(2, "0")]].forEach(([k, v], i) => {
-      const x = M + W - 52, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    return M + 21;
-  };
-  const footer = () => { doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · " + (o.nombre || "") + " · " + s.contratista, M, 203); doc.text("Página " + pagina, M + W, 203, { align: "right" }); };
+  const header = (sub) => Membrete.encabezado(doc, { titulo: "PLANILLA DE SUBCONTRATO N.° " + String(d.numero).padStart(2, "0"), sub, meta: [["FECHA", fmtF(d.fecha)], ["PERÍODO", d.desde ? fmtF(d.desde) + " – " + fmtF(d.hasta) : "—"], ["CONTRATO", "SC-" + String(s.numero).padStart(2, "0")]], pagina, izq: M, der: M + W });
+  const footer = () => { doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text((o.nombre || "") + " · " + s.contratista, M, Membrete.fin(doc) + 2.2); };
   let y = header("Carátula, balance del contrato y liquidación");
   doc.setFontSize(7);
   [["OBRA", o.nombre], ["SUBCONTRATISTA", s.contratista], ["RUC / CÉDULA", s.ruc], ["ALCANCE", s.alcance], ["CONTACTO", [s.contacto, s.telefono].filter(Boolean).join(" · ")], ["PLAZO", (s.inicio ? fmtF(s.inicio) : "") + (s.fin ? " – " + fmtF(s.fin) : "")]].forEach(([k, v], i) => {
@@ -408,7 +396,7 @@ function generarPDF() {
   y = Math.max(y1, y2) + 4;
   doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(60, 60, 60); doc.text("Avance del contrato: " + pct(t.avance), M, y);
   if (d.config.nota) { const ls = doc.splitTextToSize("Observaciones: " + d.config.nota, W); doc.text(ls.slice(0, 2), M, y + 4); }
-  const fy = 170, fw = (W - 16) / 3;
+  const fy = Math.max(y + 4, Membrete.fin(doc) - 25), fw = (W - 16) / 3;
   [["SUBCONTRATISTA", s.contratista], ["RESIDENTE DE OBRA · DLV", o.residente || ""], ["GERENTE DE PROYECTO · DLV", o.gerente || ""]].forEach(([tt, n], i) => {
     const x = M + i * (fw + 8); doc.setFillColor(...NAVY); doc.rect(x, fy, fw, 4, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.4); doc.setTextColor(255, 255, 255); doc.text(tt, x + fw / 2, fy + 2.8, { align: "center" });
     doc.setDrawColor(...GRID); doc.rect(x, fy + 4, fw, 20); doc.setFont("helvetica", "normal"); doc.setFontSize(6.6); doc.setTextColor(60, 60, 60); doc.text(fit(n || "Nombre / firma", fw - 26), x + 2, fy + 22); doc.text("___/___/______", x + fw - 2, fy + 22, { align: "right" });
@@ -420,7 +408,7 @@ function generarPDF() {
   const nueva = () => { doc.addPage("a4", "landscape"); pagina++; const yy = header("Detalle por rubro"); footer(); return head(yy); };
   y = nueva();
   const linea = (vals, opt = {}) => {
-    if (y + 4.6 > 198) y = nueva();
+    if (y + 4.6 > Membrete.fin(doc)) y = nueva();
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y, W, 4.6, "F"); }
     doc.setDrawColor(210, 210, 210); doc.line(M, y + 4.6, M + W, y + 4.6);
     let x = M; doc.setFont("helvetica", opt.bold ? "bold" : "normal"); doc.setFontSize(6.2); doc.setTextColor(30, 30, 30);

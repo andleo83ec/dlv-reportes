@@ -249,25 +249,16 @@ function pdf() {
   const fit = (x, w) => { x = String(x ?? ""); while (x && doc.getTextWidth(x) > w) x = x.slice(0, -2) + "…"; return x; };
   let pagina = 1;
   const header = () => {
-    doc.setDrawColor(...GRID); doc.setLineWidth(0.2); doc.rect(M, M, W, 18); doc.line(M + 48, M, M + 48, M + 18); doc.line(M + W - 52, M, M + W - 52, M + 18);
-    doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text("DLV", M + 5, M + 9.5); doc.setFillColor(...AMB); doc.rect(M + 5, M + 10.8, 15, 1, "F");
-    doc.setFontSize(6.4); doc.text("CONSTRUCCIONES CÍA. LTDA.", M + 5, M + 14.6);
-    doc.setFontSize(12.5); doc.text("LISTADO MAESTRO DE DOCUMENTOS", M + 48 + (W - 100) / 2, M + 8.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(85, 85, 85); doc.text("Manuales, políticas, procedimientos, instructivos y formatos con su versión vigente", M + 48 + (W - 100) / 2, M + 13.2, { align: "center" });
-    [["CÓDIGO", "FO-CAL-01"], ["FECHA", fmtF(hoy())], ["PÁGINA", String(pagina)]].forEach(([k, v], i) => {
-      const x = M + W - 52, yy = M + i * 6; if (i) doc.line(x, yy, M + W, yy);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(...NAVY); doc.text(k, x + 1.5, yy + 4);
-      doc.setFont("helvetica", "normal"); doc.setTextColor(30, 30, 30); doc.text(v, M + W - 1.5, yy + 4, { align: "right" });
-    });
-    doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("DLV Construcciones Cía. Ltda. · Copia controlada solo en la plataforma; impresa es copia no controlada.", M, 203);
-    return M + 21;
+    const yy = Membrete.encabezado(doc, { titulo: "LISTADO MAESTRO DE DOCUMENTOS", sub: "Manuales, políticas, procedimientos, instructivos y formatos con su versión vigente", meta: [["CÓDIGO", "FO-CAL-01"], ["FECHA", fmtF(hoy())]], pagina, izq: M, der: M + W });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(5.6); doc.setTextColor(120, 120, 120); doc.text("Copia controlada solo en la plataforma; impresa es copia no controlada.", M, Membrete.fin(doc) + 2.2);
+    return yy;
   };
   const cols = [["CÓDIGO", 22, "l"], ["DOCUMENTO", 78, "l"], ["TIPO", 26, "l"], ["ÁREA", 24, "l"], ["RESPONSABLE", 34, "l"], ["VERSIÓN", 14, "c"], ["VIGENTE DESDE", 20, "c"], ["PRÓX. REVISIÓN", 21, "c"], ["ESTADO", 21, "l"], ["LECTURAS", 17, "r"]];
   const head = (yy) => { let x = M; doc.setFillColor(...NAVY); doc.rect(M, yy, W, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.setTextColor(255, 255, 255);
     for (const [h, w, al] of cols) { doc.text(h, al === "r" ? x + w - 1.2 : al === "c" ? x + w / 2 : x + 1.2, yy + 4, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); x += w; } return yy + 6; };
   let y = head(header());
   for (const d of lista) {
-    if (y + 5.6 > 198) { doc.addPage("a4", "landscape"); pagina++; y = head(header()); }
+    if (y + 5.6 > Membrete.fin(doc)) { doc.addPage("a4", "landscape"); pagina++; y = head(header()); }
     const nl = d.version ? lecs.filter((l) => l.documento_id === d.id && l.version === d.version).length : 0;
     const vals = [d.codigo, d.titulo, TIPOS[d.tipo][0], d.area || "", d.responsable || "", d.version || "—", fmtF(d.vigente_desde) || "—", fmtF(proxRev(d)) || "—", EST[d.estado], d.version ? String(nl) : ""];
     doc.setDrawColor(210, 210, 210); doc.line(M, y + 5.6, M + W, y + 5.6);

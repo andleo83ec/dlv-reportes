@@ -423,13 +423,11 @@ async function pdf() {
   const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const NAVY = [31, 58, 95], M = 10, W = 297 - 2 * M; let y = M;
   const o = obra(), ficha = vista === "ficha" && elSel, lista = ficha ? items.filter((i) => i.elemento === elSel) : filtrados(), s = resumen(lista);
-  const need = (h) => { if (y + h > 200) { doc.addPage(); y = M; } };
+  const need = (h) => { if (y + h > Membrete.fin(doc)) { doc.addPage(); cab(); } };
   const bar = (t) => { need(8); doc.setFillColor(...NAVY); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.6); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, y + 3.8); y += 7; };
-  doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...NAVY); doc.text("DLV CONSTRUCCIONES CÍA. LTDA.", M, y + 5);
-  doc.setFontSize(10.5); doc.setTextColor(30, 30, 30); doc.text("INFORME DE CONTROL DE ARMADO" + (ficha ? " — " + elSel : ""), M, y + 11);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(70, 70, 70);
-  doc.text(`Obra: ${o.nombre || "—"}   ·   Fecha: ${fmtF(hoy())}   ·   Alcance: ${ficha ? "elemento " + elSel : (filtro.tipo || filtro.grupo || "todos los elementos") + (filtro.q ? " (filtro «" + filtro.q + "»)" : "")}`, M, y + 16);
-  y += 21;
+  let pg = 0; const alcance = ficha ? "elemento " + elSel : (filtro.tipo || filtro.grupo || "todos los elementos") + (filtro.q ? " (filtro «" + filtro.q + "»)" : "");
+  const cab = () => { y = Membrete.encabezado(doc, { titulo: "INFORME DE CONTROL DE ARMADO" + (ficha ? " — " + elSel : ""), sub: "Obra: " + (o.nombre || "—") + "   ·   Alcance: " + alcance, meta: [["FECHA", fmtF(hoy())]], pagina: ++pg, izq: M, der: M + W }); };
+  cab();
   const kp = [["kg teórico", kg(s.kt, 1)], ["kg colocado", kg(s.kc, 1)], ["Avance", pct(s.p)], ["Completas", s.comp + " de " + s.n], ["Pendientes", String(s.pend)], ["Incompletas / exceso", s.inc + " / " + s.exc], ["Con alerta", String(s.al)]];
   const kw = W / kp.length; kp.forEach(([k, v], i) => { doc.setDrawColor(210, 210, 210); doc.rect(M + i * kw, y, kw, 10); doc.setFontSize(6.6); doc.setTextColor(110, 110, 110); doc.text(k, M + i * kw + 2, y + 3.6);
     doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(30, 30, 30); doc.text(v, M + i * kw + 2, y + 8.3); doc.setFont("helvetica", "normal"); }); y += 14;
@@ -438,7 +436,7 @@ async function pdf() {
     const head = () => { need(6); doc.setFillColor(235, 237, 242); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); doc.setTextColor(50, 50, 50);
       let x = M; cols.forEach(([t, w]) => { doc.text(t, x + 1.2, y + 3.8); x += w * k; }); y += 5.5; };
     head();
-    rows.forEach((r, ri) => { if (y + 5 > 200) { doc.addPage(); y = M; head(); }
+    rows.forEach((r, ri) => { if (y + 5 > Membrete.fin(doc)) { doc.addPage(); cab(); head(); }
       const c = colorFila && colorFila(ri); if (c) { doc.setFillColor(...c); doc.rect(M, y, W, 4.8, "F"); }
       doc.setFont("helvetica", "normal"); doc.setFontSize(6.6); doc.setTextColor(30, 30, 30);
       let x = M; r.forEach((v, i) => { const w = cols[i][1] * k; doc.text(doc.splitTextToSize(String(v ?? ""), w - 2)[0] || "", x + 1.2, y + 3.4); x += w; });
