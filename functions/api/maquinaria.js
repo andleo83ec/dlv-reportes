@@ -16,9 +16,13 @@ async function puedeVerObra(env, token, obraId) {
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 
 const PROMPTS = {
-  placa: () => `Foto tomada en una obra de construcción en Ecuador. Lee la PLACA (matrícula) del vehículo, normalmente un volquete.
-Formato ecuatoriano: 3 letras, guion y 3 o 4 números (ej. AAU-235, GNU-713). Si en la foto hay una hoja escrita a mano en vez de una placa, busca el número de placa escrito en ella.
-Responde SOLO con JSON: {"placa": "AAA-123" o null si no se lee, "seguro": true|false}`,
+  placa: (q) => `Foto tomada en una obra de construcción en Ecuador para registrar un viaje de VOLQUETE. Lee su PLACA.
+Dónde buscarla: la placa metálica (adelante o atrás, a veces sucia de lodo o inclinada) o el número de placa PINTADO en letras grandes en el balde, la compuerta trasera o las puertas, que en los volquetes suele leerse mejor. Si la foto es de una hoja escrita a mano, busca la placa escrita en ella.
+Formato de Ecuador: 3 letras, guion y 4 números (placas desde 2012, ej. ABC-1234) o 3 números (placas antiguas, ej. GNU-713).
+La primera letra es la provincia: A Azuay, U Cañar, L Loja, G Guayas, P Pichincha, H Chimborazo, O El Oro, T Tungurahua, X Cotopaxi, I Imbabura, M Manabí, R Los Ríos, E Esmeraldas, B Bolívar, C Carchi, S Pastaza, N Napo, V Morona Santiago, Z Zamora, Q Orellana, K Sucumbíos, W Galápagos, Y Santa Elena, J Santo Domingo. No hay placas que empiecen con D, F ni Ñ.
+Cuidado con las confusiones típicas: 0/O/D/Q, 1/I/L, 8/B, 5/S, 2/Z, 6/G.
+Volquetes registrados en esta obra: ${(q.placas || []).join(", ") || "(ninguno)"}. Si lo que se ve es compatible con uno de ellos (aunque falte o esté borroso algún carácter), indícalo en "registrada"; si claramente es otra placa, deja "registrada" en null.
+Responde SOLO con JSON: {"placa": "AAA-1234" (lo que se lee, o null si no se ve ninguna placa), "registrada": "placa de la lista" o null, "seguro": true|false, "nota": "breve, por ejemplo 'placa con lodo' o 'leída en la compuerta'"}`,
   hoja: (q) => `Foto de un "Reporte de trabajo" de maquinaria (formulario impreso con columnas FECHA, HORAS y FIRMA CLIENTE, llenado a mano).
 Máquinas posibles en esta obra: ${(q.equipos || []).join(" | ") || "(sin lista)"}.
 El nombre de la máquina suele estar escrito a mano arriba (ej. "Retro 140", "New Holland 110", "Tractor D32", "Case verde").
@@ -36,7 +40,7 @@ async function preguntar(env, contenido, texto) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: 2000, messages: [{ role: "user", content: [contenido, { type: "text", text: texto }] }] }),
+    body: JSON.stringify({ model: env.ANTHROPIC_MODEL_VISION || "claude-opus-5-5", max_tokens: 2000, messages: [{ role: "user", content: [contenido, { type: "text", text: texto }] }] }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || "Claude no respondió (" + r.status + ")");

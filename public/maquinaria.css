@@ -44,3 +44,7 @@
 .maq-cfg{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.4fr) auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .maq-cfg.v{grid-template-columns:minmax(0,1fr) 80px auto auto}
 @media (max-width:620px){.maq-cfg{grid-template-columns:1fr 1fr}.maq-cfg select{grid-column:1/-1}}
+.maq-pls{display:flex;gap:6px;flex-wrap:wrap}
+.maq-pls .chip{letter-spacing:.03em}
+.maq-pls .chip.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.maq-flujo:not(.col) img{width:150px;height:150px}

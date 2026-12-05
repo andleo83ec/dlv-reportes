@@ -120,10 +120,10 @@ async function comprimir(file, lado = 1600) {
   const img = await decodificar(file);
   const w0 = img.width || img.naturalWidth, h0 = img.height || img.naturalHeight, k = Math.min(1, lado / Math.max(w0, h0));
   const c = document.createElement("canvas"); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return await new Promise((r) => c.toBlob(r, "image/jpeg", 0.8));
+  return await new Promise((r) => c.toBlob(r, "image/jpeg", lado > 1600 ? 0.9 : 0.8));
 }
-async function subirFoto(file) {
-  const blob = await comprimir(file);
+async function subirFoto(file, lado) {
+  const blob = await comprimir(file, lado);
   const r = await fetch(`/api/fotos?obra=${encodeURIComponent(obraId)}`, { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg", Authorization: "Bearer " + await token() } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "no se pudo subir la foto");
@@ -234,7 +234,9 @@ function vFlujo() {
     return `<div class="maq-flujo"><img data-key="${esc(f.key)}" alt=""><div class="frm">
       <label class="fld"><span>Placa</span><input type="text" id="fPlaca" value="${esc(f.placa || "")}" autocapitalize="characters" placeholder="AAA-123"></label>
       <label class="fld"><span>m³ del viaje</span><input type="text" inputmode="decimal" id="fM3" value="${esc(vq ? nh(vq.capacidad) : f.m3 || "")}"></label>
-      ${vq ? `<div class="okline">Volquete registrado · ${nh(vq.capacidad)} m³</div>` : f.placa ? `<div class="warnline">Esta placa no está registrada: revisa la placa y los m³.</div>` : `<div class="warnline">No se leyó la placa: escríbela.</div>`}
+      ${f.sugerida ? `<div class="warnline">Se leyó «${esc(f.leida)}»: se eligió ${esc(f.placa)}, la registrada más parecida. Confirma.</div>` : ""}
+      ${vq ? `<div class="okline">Volquete registrado · ${nh(vq.capacidad)} m³${f.nota ? " · " + esc(f.nota) : ""}</div>` : f.placa ? `<div class="warnline">Esta placa no está registrada: revisa la placa y los m³.</div>` : `<div class="warnline">No se leyó la placa: elígela abajo o escríbela.</div>`}
+      ${volquetes.filter((v) => v.activo).length ? `<div class="maq-pls">${volquetes.filter((v) => v.activo).map((v) => `<button type="button" class="chip${vq && vq.id === v.id ? " on" : ""}" data-elige="${esc(v.placa)}">${esc(v.placa)}</button>`).join("")}</div>` : ""}
       <div class="acts"><button class="btn primary" type="button" data-act="okPlaca">Registrar viaje</button><button class="btn" type="button" data-act="cancelar">Cancelar</button></div></div></div>`;
   }
   if (f.tipo === "hoja") {
@@ -332,11 +334,12 @@ async function tomarFoto(tipo) {
     const file = inp.files && inp.files[0]; if (!file) return;
     flujo = { tipo, estado: "leyendo" }; render();
     try {
-      const key = await subirFoto(file); flujo.key = key; render();
+      const key = await subirFoto(file, tipo === "placa" ? 2400 : 1600); flujo.key = key; render();
       const pos = tipo === "placa" ? ubicacion() : null;
       if (tipo === "placa") {
-        const r = await leer("placa", { key }).catch(() => ({}));
-        flujo = { tipo, key, placa: r.placa ? normPlaca(r.placa) : "", pos: await pos, estado: "ok" };
+        const r = await leer("placa", { key, placas: volquetes.filter((v) => v.activo).map((v) => v.placa) }).catch(() => ({}));
+        const leida = r.placa ? normPlaca(r.placa) : "", reg = (r.registrada && volquetes.find((v) => sinGuion(v.placa) === sinGuion(r.registrada))) || parecida(leida);
+        flujo = { tipo, key, leida, placa: reg ? reg.placa : leida, sugerida: !!reg && sinGuion(reg.placa) !== sinGuion(leida), nota: r.nota || "", pos: await pos, estado: "ok" };
       } else if (tipo === "hoja") {
         const r = await leer("hoja", { key, equipos: equipos.map((e) => e.nombre + (e.alias ? " (" + e.alias + ")" : "")) });
         const eq = buscarEquipo(r.equipo);
@@ -351,6 +354,17 @@ async function tomarFoto(tipo) {
     render();
   };
   inp.click();
+}
+// Placa registrada más parecida a lo leído (tolera 1-2 caracteres y las confusiones típicas 0/O, 1/I, 8/B…)
+function parecida(leida) {
+  const eq = { O: "0", D: "0", Q: "0", I: "1", L: "1", B: "8", S: "5", Z: "2", G: "6" };
+  const canon = (p) => sinGuion(p).split("").map((c) => eq[c] || c).join("");
+  const dist = (a, b) => { const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]); for (let j = 1; j <= n; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; };
+  if (!leida) return null;
+  let mejor = null, md = 9;
+  for (const v of volquetes.filter((x) => x.activo)) { const dd = Math.min(dist(canon(v.placa), canon(leida)), dist(sinGuion(v.placa), sinGuion(leida))); if (dd < md) { md = dd; mejor = v; } }
+  return md <= 2 ? mejor : null;
 }
 function buscarEquipo(texto) {
   const t = String(texto || "").toLowerCase(); if (!t) return null;
@@ -407,6 +421,7 @@ document.addEventListener("click", async (ev) => {
       else { const { error } = await sb.from(t).delete().eq("id", b.dataset.id); if (error) throw error; if (t === "maq_equipos") equipos = equipos.filter((x) => x.id !== b.dataset.id); else volquetes = volquetes.filter((x) => x.id !== b.dataset.id); }
       return render();
     }
+    if (b.dataset.elige) { flujo.placa = b.dataset.elige; flujo.sugerida = false; return render(); }
     if (b.dataset.fq) { const r = flujo.filas[+b.dataset.fq]; r.quitar = !r.quitar; return render(); }
     const a = b.dataset.act; if (!a) return;
     if (a === "cancelar") { flujo = null; return render(); }
@@ -462,6 +477,7 @@ document.addEventListener("change", async (ev) => {
   if (t.id === "rubroViaje") { rubroViaje = t.value; return; }
   if (t.id === "pDesde" || t.id === "pHasta") { per[t.id === "pDesde" ? "desde" : "hasta"] = t.value; return render(); }
   if (t.id === "fEq") { flujo.equipo_id = t.value; return render(); }
+  if (t.id === "fPlaca" && flujo) { flujo.placa = normPlaca(t.value); flujo.sugerida = false; return render(); }
   if (t.dataset.ff != null) { flujo.filas[+t.dataset.ff].fecha = t.value; return render(); }
   if (t.dataset.fh != null) { flujo.filas[+t.dataset.fh].horas = num(t.value); return; }
   try {
