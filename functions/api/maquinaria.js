@@ -39,7 +39,7 @@ Responde SOLO con JSON: {"contratista": "...", "fecha": "AAAA-MM-DD" o null, "pe
 export async function preguntar(env, contenido, texto) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: { "x-api-key": (env.ANTHROPIC_API_KEY || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json", ...(env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": String(env.ANTHROPIC_WORKSPACE_ID).trim() } : {}) },
     body: JSON.stringify({ model: env.ANTHROPIC_MODEL_VISION || "claude-opus-5-5", max_tokens: 2000, messages: [{ role: "user", content: [contenido, { type: "text", text: texto }] }] }),
   });
   const j = await r.json().catch(() => ({}));
