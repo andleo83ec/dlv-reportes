@@ -1,0 +1,16 @@
+{
+  "name": "Maquinaria DLV",
+  "short_name": "Maquinaria",
+  "description": "Registro de viajes de volquete y horas de máquina en obra",
+  "start_url": "/maq",
+  "scope": "/maq",
+  "display": "standalone",
+  "background_color": "#f4f4f5",
+  "theme_color": "#18181b",
+  "lang": "es",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

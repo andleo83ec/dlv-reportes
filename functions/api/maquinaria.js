@@ -13,9 +13,9 @@ async function puedeVerObra(env, token, obraId) {
   const f = await r.json();
   return Array.isArray(f) && f.length === 1;
 }
-const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+export const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 
-const PROMPTS = {
+export const PROMPTS = {
   placa: (q) => `Foto tomada en una obra de construcción en Ecuador para registrar un viaje de VOLQUETE. Lee su PLACA.
 Dónde buscarla: la placa metálica (adelante o atrás, a veces sucia de lodo o inclinada) o el número de placa PINTADO en letras grandes en el balde, la compuerta trasera o las puertas, que en los volquetes suele leerse mejor. Si la foto es de una hoja escrita a mano, busca la placa escrita en ella.
 Formato de Ecuador: 3 letras, guion y 4 números (placas desde 2012, ej. ABC-1234) o 3 números (placas antiguas, ej. GNU-713).
@@ -36,7 +36,7 @@ Extrae cada línea del detalle con: descripcion, unidad (hora, m3, unidad, viaje
 Responde SOLO con JSON: {"contratista": "...", "fecha": "AAAA-MM-DD" o null, "periodo": "texto" o null, "lineas": [{"descripcion": "...", "unidad": "hora", "cantidad": 9, "precio": 25, "total": 225}], "subtotal": 0, "iva": 0, "total": 0}`,
 };
 
-async function preguntar(env, contenido, texto) {
+export async function preguntar(env, contenido, texto) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },

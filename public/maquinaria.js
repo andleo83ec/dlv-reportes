@@ -23,7 +23,8 @@ let toastT;
 function toast(m, ms) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms || 3800); }
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "", subs = [], subId = "", plsSub = [];
-let equipos = [], volquetes = [], horas = [], viajes = [], cargado = false, sinTabla = false;
+let equipos = [], volquetes = [], horas = [], viajes = [], enlaces = null, cargado = false, sinTabla = false;
+const ROLES = [["bodeguero", "Bodeguero"], ["residente", "Residente"], ["controlador", "Controlador de volquetes"], ["otro", "Otro"]];
 let tab = "hoy", dia = hoy(), rubroViaje = "", flujo = null, ocupado = false, pend = null;
 const conf = (h) => h.confirmado !== false; // las filas antiguas (sin columna) cuentan como confirmadas
 const porConf = (desde = per.desde, hasta = per.hasta) => horas.filter((h) => h.fecha >= desde && h.fecha <= hasta && !conf(h) && !h._cola);
@@ -52,7 +53,7 @@ async function cargarObra() {
   await cargarSub();
 }
 async function cargarSub() {
-  equipos = []; volquetes = []; horas = []; viajes = []; plsSub = []; sinTabla = false; cargado = false; comp = null; render();
+  equipos = []; volquetes = []; horas = []; viajes = []; enlaces = null; plsSub = []; sinTabla = false; cargado = false; comp = null; render();
   if (!subId) { cargado = true; return render(); }
   try {
     const [e, v, h, vi, pl] = await Promise.all([
@@ -65,6 +66,7 @@ async function cargarSub() {
     if (e.error || v.error || h.error || vi.error) throw e.error || v.error || h.error || vi.error;
     equipos = e.data || []; volquetes = v.data || []; horas = h.data || []; viajes = vi.data || []; plsSub = pl.data || [];
   } catch (_) { sinTabla = true; }
+  try { const en = await sb.from("maq_enlaces").select("*").eq("subcontrato_id", subId).order("creado"); enlaces = en.error ? null : en.data || []; } catch (_) { enlaces = null; }
   const m3s = itemsM3();
   if (!m3s.some((i) => i.id === rubroViaje)) rubroViaje = (m3s.find((i) => /desalojo/i.test(i.descripcion)) || m3s[0] || {}).id || "";
   const ult = plsSub.filter((p) => p.origen === "maquinaria" && p.hasta).map((p) => p.hasta).sort().pop();
@@ -181,11 +183,11 @@ function render() {
   if (sinTabla) { main.innerHTML = `<div class="empty"><b>Falta instalar el módulo en la base de datos.</b><br>Ejecuta <code>supabase/maquinaria.sql</code> en Supabase → SQL Editor.</div>`; return; }
   if (!subs.length) { main.innerHTML = `<div class="empty"><b>Esta obra no tiene subcontratos.</b><br>Primero crea el subcontrato (con sus rubros y precios) en <a href="/subcontratos">Subcontratos</a>.</div>`; return; }
   const s = sub();
-  const tabs = [["hoy", "Registrar"], ["registros", "Registros"], ["planilla", "Planilla"]].concat(esAdmin() ? [["config", "Configurar"]] : []);
+  const tabs = [["hoy", "Registrar"], ["registros", "Registros"], ["planilla", "Planilla"], ["enlaces", "Enlaces"]].concat(esAdmin() ? [["config", "Ajustes"]] : []);
   main.innerHTML = `
     <div class="listhead"><h1>${esc(s.contratista)}</h1><span class="muted">${esc(s.alcance || "Maquinaria y movimiento de tierras")}</span></div>
-    <div class="segtabs" role="tablist" style="grid-template-columns:repeat(${tabs.length},1fr)">${tabs.map(([k, t]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>
-    ${tab === "hoy" ? vHoy() : tab === "registros" ? vRegistros() : tab === "planilla" ? vPlanilla() : vConfig()}`;
+    <div class="segtabs" role="tablist" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr));display:grid">${tabs.map(([k, t]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>
+    ${tab === "hoy" ? vHoy() : tab === "registros" ? vRegistros() : tab === "planilla" ? vPlanilla() : tab === "enlaces" ? vEnlaces() : vConfig()}`;
   pintarFotos();
 }
 
@@ -225,7 +227,7 @@ function listaDia(vh, hh) {
   if (!vh.length && !hh.length) return "";
   return `<details class="sec" open><summary><h2>Registrado el ${fmtF(dia)}</h2></summary><div class="body"><div class="maq-lista">
     ${vh.map((v) => `<div class="maq-it">${v.foto_key ? `<img data-key="${esc(v.foto_key)}" alt="">` : `<span class="nf">+1</span>`}<div><b>${esc(v.placa)} · ${nh(v.m3)} m³</b><small>${hhmm(v.hora)} · ${esc((item(v.item_id) || {}).descripcion || "")}${v._cola ? " · pendiente de subir" : ""}</small></div>${puedeBorrar(v) ? `<button class="lnk" type="button" data-borrar="maq_viajes" data-id="${esc(v.id)}">Quitar</button>` : ""}</div>`).join("")}
-    ${hh.map((h) => `<div class="maq-it">${h.foto_key ? `<img data-key="${esc(h.foto_key)}" alt="">` : `<span class="nf">h</span>`}<div><b>${esc(eqNombre(h.equipo_id))} · ${nh(h.horas)} h</b><small>${h.foto_key ? "Con hoja firmada" : "Sin foto de hoja"}${h._cola ? " · pendiente de subir" : ""}${!conf(h) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div>${!conf(h) && esAdmin() && !h._cola ? `<button class="lnk" type="button" data-confirmar="${esc(h.id)}">Confirmar</button>` : ""}${puedeBorrar(h) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(h.id)}">Quitar</button>` : ""}</div>`).join("")}
+    ${hh.map((h) => `<div class="maq-it">${h.foto_key ? `<img data-key="${esc(h.foto_key)}" alt="">` : `<span class="nf">h</span>`}<div><b>${esc(eqNombre(h.equipo_id))} · ${nh(h.horas)} h</b><small>${h.foto_key ? "Con hoja firmada" : "Sin foto de hoja"}${h._cola ? " · pendiente de subir" : ""}${h.registrado_por ? " · por " + esc(h.registrado_por) : ""}${!conf(h) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div>${!conf(h) && esAdmin() && !h._cola ? `<button class="lnk" type="button" data-confirmar="${esc(h.id)}">Confirmar</button>` : ""}${puedeBorrar(h) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(h.id)}">Quitar</button>` : ""}</div>`).join("")}
   </div></div></details>`;
 }
 function cajaConf(e, t) {
@@ -282,8 +284,8 @@ function vRegistros() {
     for (const x of v) { const k = x.placa + "|" + x.item_id; porPl[k] = porPl[k] || { placa: x.placa, item: x.item_id, n: 0, m3: 0, fotos: [] }; porPl[k].n++; porPl[k].m3 += num(x.m3); if (x.foto_key) porPl[k].fotos.push(x.foto_key); }
     return `<details class="sec"><summary><h2>${diaS(f)} ${fmtF(f)}</h2><span class="sum">${v.length} viajes · ${nh(v.reduce((t, x) => t + num(x.m3), 0))} m³ · ${nh(h.reduce((t, x) => t + num(x.horas), 0))} h</span></summary><div class="body">
       ${Object.values(porPl).map((p) => `<div class="maq-it"><span class="nf">${p.n}</span><div><b>${esc(p.placa)} · ${nh(p.m3)} m³</b><small>${esc((item(p.item) || {}).descripcion || "")}</small></div><div class="th">${p.fotos.slice(0, 3).map((k) => `<img data-key="${esc(k)}" alt="">`).join("")}</div></div>`).join("")}
-      ${h.map((x) => `<div class="maq-it"><span class="nf">h</span><div><b>${esc(eqNombre(x.equipo_id))} · ${nh(x.horas)} h</b><small>${x.foto_key ? "Con hoja firmada" : "Sin foto"}${x.nota ? " · " + esc(x.nota) : ""}${!conf(x) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div><div class="th">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : ""}</div>${!conf(x) && esAdmin() && !x._cola ? `<button class="lnk" type="button" data-confirmar="${esc(x.id)}">Confirmar</button>` : ""}${puedeBorrar(x) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(x.id)}">Quitar</button>` : ""}</div>`).join("")}
-      ${esAdmin() ? `<details class="maq-det"><summary>Ver viajes uno por uno</summary>${v.map((x) => `<div class="maq-it">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : `<span class="nf">+1</span>`}<div><b>${esc(x.placa)} · ${hhmm(x.hora)}</b><small>${nh(x.m3)} m³${x.lat ? " · con ubicación" : ""}</small></div><button class="lnk" type="button" data-borrar="maq_viajes" data-id="${esc(x.id)}">Quitar</button></div>`).join("")}</details>` : ""}
+      ${h.map((x) => `<div class="maq-it"><span class="nf">h</span><div><b>${esc(eqNombre(x.equipo_id))} · ${nh(x.horas)} h</b><small>${x.foto_key ? "Con hoja firmada" : "Sin foto"}${x.registrado_por ? " · por " + esc(x.registrado_por) : ""}${x.nota ? " · " + esc(x.nota) : ""}${!conf(x) ? ` · <span class="porconf">Por confirmar</span>` : ""}</small></div><div class="th">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : ""}</div>${!conf(x) && esAdmin() && !x._cola ? `<button class="lnk" type="button" data-confirmar="${esc(x.id)}">Confirmar</button>` : ""}${puedeBorrar(x) ? `<button class="lnk" type="button" data-borrar="maq_horas" data-id="${esc(x.id)}">Quitar</button>` : ""}</div>`).join("")}
+      ${esAdmin() ? `<details class="maq-det"><summary>Ver viajes uno por uno</summary>${v.map((x) => `<div class="maq-it">${x.foto_key ? `<img data-key="${esc(x.foto_key)}" alt="">` : `<span class="nf">+1</span>`}<div><b>${esc(x.placa)} · ${hhmm(x.hora)}</b><small>${nh(x.m3)} m³${x.lat ? " · con ubicación" : ""}${x.registrado_por ? " · por " + esc(x.registrado_por) : ""}</small></div><button class="lnk" type="button" data-borrar="maq_viajes" data-id="${esc(x.id)}">Quitar</button></div>`).join("")}</details>` : ""}
     </div></details>`; }).join("") || `<div class="empty">Sin registros en el período.</div>`}`;
 }
 function periodo() {
@@ -317,6 +319,24 @@ function vPlanilla() {
   <p class="muted sm">La planilla se crea en borrador en <a href="/subcontratos">Subcontratos</a> con estas cantidades; ahí se aplican anticipo, retenciones y se aprueba para Control de costos.</p>`;
 }
 
+const enlaceUrl = (t) => location.origin + "/maq#" + t;
+const nuevoToken = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()) + Date.now()).replace(/[^0-9a-f]/gi, "").toLowerCase().padEnd(32, "0").slice(0, 32);
+function waEnlace(e) {
+  const s = sub(), msg = `Hola ${e.nombre.split(" ")[0]}, este es tu enlace para registrar los viajes de volquete y las horas de máquina de ${s.contratista} en ${obra().nombre || "la obra"}. No necesitas usuario ni contraseña. Ábrelo y elige «Agregar a pantalla de inicio» para tenerlo como app. No lo compartas: ${enlaceUrl(e.token)}`;
+  return "https://wa.me/?text=" + encodeURIComponent(msg);
+}
+function vEnlaces() {
+  if (enlaces === null) return `<div class="empty"><b>Falta instalar los enlaces en la base de datos.</b><br>Ejecuta <code>supabase/maquinaria_enlaces.sql</code> en Supabase → SQL Editor.</div>`;
+  const rol = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1];
+  return `<details class="sec" open><summary><span class="num">${enlaces.filter((e) => e.activo).length}</span><h2>Enlaces para registrar sin usuario</h2></summary><div class="body">
+    <p class="muted">Como en la marcación: quien tenga el enlace registra los viajes de volquete y las horas de máquina de este subcontrato desde su celular, sin usuario ni contraseña. Se instala como app con «Agregar a pantalla de inicio». Las horas que entren sin la hoja firmada quedan por confirmar.</p>
+    ${enlaces.map((e) => `<div class="maq-enl${e.activo ? "" : " off"}"><div><b>${esc(e.nombre)}</b><small>${esc(rol(e.rol))}${e.usado ? " · usado " + fmtF(String(e.usado).slice(0, 10)) : " · sin usar todavía"}${e.activo ? "" : " · desactivado"}</small></div>
+      <div class="acts">${e.activo ? `<button class="btn sm" type="button" data-enl="copiar" data-id="${esc(e.id)}">Copiar</button><a class="btn sm" target="_blank" rel="noopener" href="${esc(waEnlace(e))}">WhatsApp</a><button class="btn sm" type="button" data-enl="renovar" data-id="${esc(e.id)}">Renovar</button><button class="lnk" type="button" data-enl="apagar" data-id="${esc(e.id)}">Desactivar</button>`
+        : `<button class="btn sm" type="button" data-enl="prender" data-id="${esc(e.id)}">Activar</button>${esAdmin() ? `<button class="lnk" type="button" data-enl="borrar" data-id="${esc(e.id)}">Quitar</button>` : ""}`}</div></div>`).join("") || `<div class="muted">Todavía no hay enlaces.</div>`}
+    <div class="maq-cfg v"><input type="text" id="enNombre" placeholder="Nombre (ej. Pedro Guamán)"><select id="enRol">${ROLES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><button class="btn sm primary" type="button" data-act="enCrear">Crear enlace</button></div>
+    <p class="muted sm">Renovar cambia el enlace: el anterior deja de servir. Usa Desactivar cuando la persona ya no esté en la obra.</p>
+  </div></details>`;
+}
 function vConfig() {
   const s = sub(), hrs = itemsHora();
   return `<details class="sec" open><summary><span class="num">${equipos.length}</span><h2>Máquinas</h2></summary><div class="body">
@@ -418,6 +438,15 @@ document.addEventListener("click", async (ev) => {
       if (ya.length && ya[0].foto_key) return toast("Ese día ya tiene la hoja firmada; corrige desde Registros.");
       pend = { eq: e.id, n, mas }; return render();
     }
+    if (b.dataset.enl) {
+      const e = enlaces.find((x) => x.id === b.dataset.id), k = b.dataset.enl;
+      if (k === "copiar") { try { await navigator.clipboard.writeText(enlaceUrl(e.token)); toast("Enlace copiado"); } catch (_) { prompt("Copia el enlace:", enlaceUrl(e.token)); } return; }
+      if (k === "borrar") { if (!confirm(`¿Quitar el enlace de ${e.nombre}? Lo que registró se conserva.`)) return; const { error } = await sb.from("maq_enlaces").delete().eq("id", e.id); if (error) throw error; enlaces = enlaces.filter((x) => x !== e); return render(); }
+      if (k === "renovar" && !confirm(`¿Renovar el enlace de ${e.nombre}? El anterior deja de servir y hay que mandarle el nuevo.`)) return;
+      const cambio = k === "renovar" ? { token: nuevoToken() } : { activo: k === "prender" };
+      const { data, error } = await sb.from("maq_enlaces").update(cambio).eq("id", e.id).select().single(); if (error) throw error;
+      Object.assign(e, data); toast(k === "renovar" ? "Enlace renovado: mándale el nuevo." : k === "prender" ? "Enlace activado." : "Enlace desactivado."); return render();
+    }
     if (b.dataset.confirmar) {
       const { data, error } = await sb.from("maq_horas").update({ confirmado: true }).eq("id", b.dataset.confirmar).select().single(); if (error) throw error;
       const i = horas.findIndex((x) => x.id === b.dataset.confirmar); if (i >= 0) horas[i] = { ...horas[i], ...data };
@@ -453,6 +482,12 @@ document.addEventListener("click", async (ev) => {
       } else await guardarHoras(e.id, dia, total, null, nota);
       pend = null;
       toast(`${e.nombre}: ${nh(total)} h el ${fmtF(dia)}${esAdmin() ? " · confirmadas" : " · quedan por confirmar"}`); return render();
+    }
+    if (a === "enCrear") {
+      const nombre = $("#enNombre").value.trim(); if (!nombre) return toast("Escribe el nombre de la persona.");
+      const s = sub(); b.disabled = true;
+      const { data, error } = await sb.from("maq_enlaces").insert({ subcontrato_id: s.id, obra_id: obraId, nombre, rol: $("#enRol").value, token: nuevoToken(), activo: true }).select().single(); if (error) throw error;
+      enlaces.push(data); toast("Enlace creado: mándalo por WhatsApp."); return render();
     }
     if (a === "confTodas") {
       const ids = porConf().map((h) => h.id);
