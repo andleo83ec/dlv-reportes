@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Marcar DLV",
+    "slug": "marcar-dlv",
+    "version": "1.0.0",
+    "scheme": "dlvmarcar",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#f4f4f5",
+    "ios": {
+      "bundleIdentifier": "ec.dlv.marcar",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Marcar DLV usa la cámara para tomar la selfie de cada marcación de asistencia.",
+        "NSLocationWhenInUseUsageDescription": "Marcar DLV usa tu ubicación para comprobar que marcas dentro de la obra.",
+        "WKAppBoundDomains": ["dlv-plataforma.aleon-181.workers.dev"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "ec.dlv.marcar",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#18181b"
+      },
+      "permissions": ["CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Marcar DLV usa tu ubicación para comprobar que marcas dentro de la obra."
+        }
+      ]
+    ]
+  }
+}
