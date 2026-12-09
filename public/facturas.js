@@ -22,6 +22,7 @@ const CATS = { materiales: "Materiales", mano_obra: "Mano de obra", equipos: "Eq
 const ORIG = { correo: "correo", listado_sri: "listado SRI", manual: "a mano" };
 
 let sb = null, user = null, perfil = null, obras = [], provs = [], facts = [], links = [], ocs = [], reglas = [], detalle = {}, sinTablas = false, estado = null;
+let fDesde = "", fHasta = "";
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
 let rObra = "", rVer = "revisar", rBus = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
 let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "";
@@ -41,10 +42,23 @@ async function integra(ruta, opts = {}) {
   if (!r.ok) throw new Error(j.mensaje || j.error || "El servicio respondió " + r.status);
   return j;
 }
+// Supabase entrega máximo 1000 filas por consulta: se pide por páginas para no perder los meses más antiguos
+async function todasPag(build) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build().range(from, from + 999);
+    if (error) return { error };
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: out };
+}
+const enRango = (f) => { const d = String(f.fecha_emision || "").slice(0, 10); return (!fDesde || d >= fDesde) && (!fHasta || d <= fHasta); };
+const filtroFechas = () => `<label class="fld"><span>Desde</span><input id="fDesde" type="date" value="${esc(fDesde)}"></label><label class="fld"><span>Hasta</span><input id="fHasta" type="date" value="${esc(fHasta)}"></label>`;
 async function cargar() {
   const desde = ymd(new Date(new Date().getFullYear(), new Date().getMonth() - 14, 1));
   const [f, l, o, ob, pv, rg] = await Promise.all([
-    sb.from("facturas_proveedor").select("clave_acceso,cod_doc,tipo,ruc_emisor,razon_social,numero,fecha_emision,subtotal,descuento,iva,total,estado,estado_sri,intentos,ultimo_error,origen,email_de,xml_key,pdf_key,en_listado_sri,obra_sugerida_id,obra_id,asignada_por,asignada_en,gasto_id,categoria,creado_en").gte("fecha_emision", desde).order("fecha_emision", { ascending: false }),
+    todasPag(() => sb.from("facturas_proveedor").select("clave_acceso,cod_doc,tipo,ruc_emisor,razon_social,numero,fecha_emision,subtotal,descuento,iva,total,estado,estado_sri,intentos,ultimo_error,origen,email_de,xml_key,pdf_key,en_listado_sri,obra_sugerida_id,obra_id,asignada_por,asignada_en,gasto_id,categoria,creado_en").gte("fecha_emision", desde).order("fecha_emision", { ascending: false }).order("clave_acceso")),
     sb.from("compras_orden_facturas").select("orden_id,clave_acceso,numero,gasto_id"),
     sb.from("compras_ordenes").select("id,numero,obra_id,proveedor_ruc,estado,subtotal,fecha,categoria,capitulo,requerimiento_id"),
     sb.from("obras").select("id,nombre,activa").order("nombre"),
@@ -111,12 +125,12 @@ function htmlDetalle(f) {
 function htmlTodas() {
   const q = fBus.trim().toLowerCase();
   const meses = [...new Set(facts.map((f) => String(f.fecha_emision).slice(0, 7)))].sort().reverse();
-  const lista = facts.filter((f) => f.estado === "procesada" && (!fMes || String(f.fecha_emision).startsWith(fMes)) && (!fObra || (fObra === "_sin" ? !f.obra_id && !enOC(f) : f.obra_id === fObra || (enOC(f) && (ocs.find((o) => o.id === enOC(f).orden_id) || {}).obra_id === fObra)))
+  const lista = facts.filter((f) => f.estado === "procesada" && enRango(f) && (!fMes || String(f.fecha_emision).startsWith(fMes)) && (!fObra || (fObra === "_sin" ? !f.obra_id && !enOC(f) : f.obra_id === fObra || (enOC(f) && (ocs.find((o) => o.id === enOC(f).orden_id) || {}).obra_id === fObra)))
     && (!q || [f.razon_social, f.numero, f.ruc_emisor].some((x) => String(x || "").toLowerCase().includes(q))));
   const tot = lista.reduce((t, f) => t + signo(f) * num(f.subtotal), 0);
   return `<div class="filtros"><label class="fld"><span>Buscar</span><input id="fBus" type="search" placeholder="Proveedor, número o RUC" value="${esc(fBus)}"></label>
     <label class="fld"><span>Mes</span><select id="fMes"><option value="">Todos</option>${meses.map((k) => `<option value="${k}"${fMes === k ? " selected" : ""}>${mesTxt(k)}</option>`).join("")}</select></label>
-    <label class="fld"><span>Obra</span><select id="fObra"><option value="">Todas</option><option value="_sin"${fObra === "_sin" ? " selected" : ""}>Sin obra</option>${obras.map((o) => `<option value="${esc(o.id)}"${fObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label></div>
+    <label class="fld"><span>Obra</span><select id="fObra"><option value="">Todas</option><option value="_sin"${fObra === "_sin" ? " selected" : ""}>Sin obra</option>${obras.map((o) => `<option value="${esc(o.id)}"${fObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>${filtroFechas()}</div>
   <div class="totline"><span>${lista.length} comprobantes</span><b>${money(tot)}</b><span>sin IVA</span></div>
   <div class="list">${lista.slice(0, 300).map((f) => { const l = enOC(f), oc = l && ocs.find((o) => o.id === l.orden_id); return `
     <button class="rep fr" type="button" data-ver="${esc(f.clave_acceso)}"><span style="min-width:0;display:flex;flex-direction:column;gap:2px"><span class="t">${esc(f.razon_social || f.ruc_emisor)}</span>
@@ -163,8 +177,8 @@ async function cargarRubros(obra) {
     if (rb.error) throw rb.error;
     rRubros[obra] = rb.data || [];
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
-    for (let i = 0; i < claves.length; i += 80) {
-      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 80)).order("clave_acceso").order("linea");
+    for (let i = 0; i < claves.length; i += 40) {
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
       if (error) throw error;
       lin.push(...(data || []));
     }
@@ -186,9 +200,9 @@ function htmlRubros() {
   if (!rObra || !conFact.some((o) => o.id === rObra)) rObra = conFact[0].id;
   const cab = `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, proveedor…" value="${esc(rBus)}"></label>
     <label class="fld"><span>Obra</span><select id="rObra">${conFact.map((o) => `<option value="${esc(o.id)}"${rObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
-    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option></select></label></div>`;
+    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option></select></label>${filtroFechas()}</div>`;
   if (rError) return cab + `<div class="empty"><span>${esc(rError)}</span></div>`;
-  const lin = rLineas[rObra];
+  const todo = rLineas[rObra], lin = todo && todo.filter((x) => enRango(x.f));
   if (!lin) { if (!rCargando) setTimeout(() => cargarRubros(rObra), 0); return cab + `<div class="empty"><span>Cargando materiales…</span></div>`; }
   const rs = rRubros[rObra] || [], pend = lin.filter(porRevisar), tot = lin.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
   const kp = `<section class="obracard"><div class="kpis"><div><small>Materiales</small><b>${lin.length}</b></div><div><small>Por revisar</small><b class="${pend.length ? "rojo" : ""}">${pend.length}</b></div>
@@ -226,7 +240,7 @@ function renderKeep() { const el = $(".tblw.xl"), st = el ? el.scrollTop : 0, sl
 function filasTabla(lin) {
   const q = rBus.trim().toLowerCase(), rs = rRubros[rObra] || [], cod = (x) => ((rs.find((r) => r.id === x.rubro_id) || {}).codigo || "~");
   const val = { fecha: (x) => String(x.f.fecha_emision), prov: (x) => String(x.f.razon_social || ""), mat: (x) => x.descripcion, cant: (x) => num(x.cantidad), sub: (x) => num(x.subtotal), rubro: (x) => cod(x) }[rOrd.k];
-  return lin.filter((x) => (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
+  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
     .sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "es", { numeric: true })) * rOrd.d; });
 }
 function htmlTabla(lin) {
@@ -328,6 +342,7 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "fMes") { fMes = t.value; render(); return; }
   if (t.id === "fObra") { fObra = t.value; render(); return; }
+  if (t.id === "fDesde" || t.id === "fHasta") { if (t.id === "fDesde") fDesde = t.value; else fHasta = t.value; if (t.value) fMes = ""; rSel = new Set(); render(); return; }
   if (t.id === "rObra") { rObra = t.value; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
   if (t.id === "rSolo") { rSolo = t.checked; renderKeep(); return; }
   if (t.id === "rIgual") { rIgual = t.checked; return; }
