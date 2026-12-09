@@ -1360,6 +1360,10 @@ create table if not exists public.facturas_proveedor_detalle (
   rubro_id         uuid             -- opcional: para clasificar la línea en tu presupuesto/APU
 );
 create index if not exists facturas_detalle_clave_idx on facturas_proveedor_detalle (clave_acceso);
+-- Clasificación de cada material al rubro del presupuesto (pestaña «Rubros» de Facturas SRI)
+alter table public.facturas_proveedor_detalle add column if not exists rubro_confianza text check (rubro_confianza in ('alta','media','baja','sin_rubro'));
+alter table public.facturas_proveedor_detalle add column if not exists rubro_nota text;
+
 
 -- Reglas para sugerir obra: si el texto de "información adicional" o el asunto del correo
 -- contiene el patrón (sin tildes, sin mayúsculas). Ej.: patron 'turi' → obra Edificio Turi.
