@@ -50,3 +50,16 @@
 .fac.mat .fh .pr{font-size:.92rem}
 .fac.mat .fh .tt{font-size:1.05rem}
 .fac.mat select{max-width:100%}
+
+/* Tabla tipo Excel de materiales */
+.xlbar{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;font-size:.84rem}
+.xlbar select{max-width:min(100%,360px)}
+.tblw.xl{max-height:70vh;overflow:auto}
+.tblw.xl table{min-width:980px;font-size:.78rem}
+.tblw.xl thead th{position:sticky;top:0;background:var(--surface);z-index:1;white-space:nowrap}
+.tblw.xl td{white-space:nowrap;vertical-align:middle}
+.tblw.xl td.ds{white-space:normal;min-width:220px;text-align:left}
+.tblw.xl td:nth-child(2),.tblw.xl td:nth-child(3),.tblw.xl th:nth-child(2),.tblw.xl th:nth-child(3){text-align:left}
+.tblw.xl td select{max-width:260px;font-size:.78rem;padding:4px 6px}
+.tblw.xl tr.rev td{background:var(--bad-bg)}
+.thb{border:0;background:none;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;padding:0}
