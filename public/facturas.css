@@ -63,3 +63,8 @@
 .tblw.xl td select{max-width:260px;font-size:.78rem;padding:4px 6px}
 .tblw.xl tr.rev td{background:var(--bad-bg)}
 .thb{border:0;background:none;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;padding:0}
+
+/* Nombre propio del material (equivalencias por proveedor) */
+.tblw.xl td.ds small{display:block;color:var(--muted);font-size:.7rem}
+.thb.nom{color:var(--muted);text-decoration:underline;font-size:.7rem;text-transform:none;letter-spacing:0}
+.nombox{display:flex;flex-direction:column;gap:8px;border:1px dashed var(--line);border-radius:var(--rs);padding:10px;background:var(--bg)}

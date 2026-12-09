@@ -23,6 +23,7 @@ const ORIG = { correo: "correo", listado_sri: "listado SRI", manual: "a mano" };
 
 let sb = null, user = null, perfil = null, obras = [], provs = [], facts = [], links = [], ocs = [], reglas = [], detalle = {}, sinTablas = false, estado = null;
 let fDesde = "", fHasta = "";
+let rNom = null;   // equivalencia en edición: { id, texto, material, soloProv }
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
 let rObra = "", rVer = "revisar", rBus = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
 let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "";
@@ -178,7 +179,7 @@ async function cargarRubros(obra) {
     rRubros[obra] = rb.data || [];
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
     for (let i = 0; i < claves.length; i += 40) {
-      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,material,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
       if (error) throw error;
       lin.push(...(data || []));
     }
@@ -239,8 +240,8 @@ function llenarLazy(t) {
 function renderKeep() { const el = $(".tblw.xl"), st = el ? el.scrollTop : 0, sl = el ? el.scrollLeft : 0, wy = window.scrollY; render(); const e2 = $(".tblw.xl"); if (e2) { e2.scrollTop = st; e2.scrollLeft = sl; } window.scrollTo(0, wy); }
 function filasTabla(lin) {
   const q = rBus.trim().toLowerCase(), rs = rRubros[rObra] || [], cod = (x) => ((rs.find((r) => r.id === x.rubro_id) || {}).codigo || "~");
-  const val = { fecha: (x) => String(x.f.fecha_emision), prov: (x) => String(x.f.razon_social || ""), mat: (x) => x.descripcion, cant: (x) => num(x.cantidad), sub: (x) => num(x.subtotal), rubro: (x) => cod(x) }[rOrd.k];
-  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
+  const val = { fecha: (x) => String(x.f.fecha_emision), prov: (x) => String(x.f.razon_social || ""), mat: (x) => x.material || x.descripcion, cant: (x) => num(x.cantidad), sub: (x) => num(x.subtotal), rubro: (x) => cod(x) }[rOrd.k];
+  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.material, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
     .sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "es", { numeric: true })) * rOrd.d; });
 }
 function htmlTabla(lin) {
@@ -252,11 +253,32 @@ function htmlTabla(lin) {
       <button class="btn sm" type="button" data-act="rcsv">Descargar para Excel</button></div>
     <div class="xlbar"><span class="code" id="rCnt">${rSel.size} seleccionados</span><select id="rMasivo"><option value="">Elegir rubro…</option>${opcionesRubro(rObra, rMasivo).replace('<option value="">Sin rubro</option>', '<option value="_sin">Sin rubro</option>')}</select>
       <button class="btn sm primary" type="button" id="rBtnAsig" data-act="rasignar"${rSel.size ? "" : " disabled"}>Asignar a los seleccionados</button></div>
+    ${rNom ? htmlNombrar() : ""}
     <div class="totline"><span>${lista.length} materiales</span><b>${money(tot)}</b><span>sin IVA</span></div>
     <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("mat", "Material")}${th("cant", "Cant.")}<th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
     <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}"><td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td><td>${fmtF(x.f.fecha_emision)}</td><td title="${esc(x.f.numero)}">${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td>
-      <td class="ds" title="${esc(x.rubro_nota || "")}">${esc(x.descripcion)}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="8">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${esc(x.descripcion)}</small>` : esc(x.descripcion)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.material ? "cambiar nombre" : "nombrar"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="8">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
     ${lista.length > 400 ? `<span class="code">Se muestran 400 de ${lista.length}: usa el buscador o «Solo por revisar» para acotar. La asignación a iguales sí alcanza a todos.</span>` : ""}`;
+}
+
+/* ---------- equivalencias: código o texto del proveedor → nombre propio del material ---------- */
+function htmlNombrar() {
+  const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)); if (!x) return "";
+  return `<div class="nombox"><span class="code">Proveedor: <b>${esc(x.f.razon_social || x.f.ruc_emisor)}</b> · en la factura dice «${esc(x.descripcion)}»</span>
+    <div class="filtros"><label class="fld"><span>Código o texto que lo identifica</span><input id="nTexto" type="text" value="${esc(rNom.texto)}"></label>
+      <label class="fld"><span>Cómo quieres llamarlo</span><input id="nMat" type="text" placeholder="Hormigón premezclado f'c 280 kg/cm2" value="${esc(rNom.material)}"></label></div>
+    <label class="chk"><input type="checkbox" id="nProv"${rNom.soloProv ? " checked" : ""}>Solo cuando lo facture este proveedor</label>
+    <div class="xlbar"><button class="btn sm primary" type="button" data-act="nomOk">Guardar y aplicar a todas las facturas</button><button class="btn sm" type="button" data-act="nomNo">Cancelar</button></div></div>`;
+}
+async function guardarNombre() {
+  const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)), texto = rNom.texto.trim(), mat = rNom.material.trim().replace(/\\/g, "");
+  if (!x || texto.length < 3) return toast("Escribe el código o texto que identifica al material (mínimo 3 caracteres).");
+  if (!mat) return toast("Escribe cómo quieres llamar al material.");
+  const { error } = await sb.from("material_equivalencias").insert({ ruc_emisor: rNom.soloProv ? x.f.ruc_emisor : null, patron: texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), material: mat });
+  if (error) return toast("No se pudo guardar: " + error.message);
+  const r = await sb.rpc("materiales_aplicar");
+  rNom = null; toast(r.error ? "Guardado, pero no se pudo aplicar: " + r.error.message : "Nombre aplicado en " + (r.data || 0) + " facturas");
+  rLineas = {}; render();
 }
 async function guardarRubros(ids, rubroId) {
   const lin = rLineas[rObra] || [], patch = { rubro_id: rubroId || null, rubro_confianza: rubroId ? "alta" : "sin_rubro", rubro_nota: "Revisado por " + ((perfil && perfil.nombre) || user.email) };
@@ -269,8 +291,8 @@ async function guardarRubros(ids, rubroId) {
 }
 function descargarCsv() {
   const lin = filasTabla(rLineas[rObra] || []), rs = rRubros[rObra] || [], c = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"', n = (v) => String(num(v)).replace(".", ",");
-  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Cantidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota"].map(c).join(";")]
-    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.descripcion), n(x.cantidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota)].join(";"); }));
+  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota"].map(c).join(";")]
+    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota)].join(";"); }));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "Materiales por rubro - " + obraNom(rObra) + ".csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
@@ -336,6 +358,7 @@ async function abrirArchivo(ruta) {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "fBus") { fBus = t.value; const p = t.selectionStart; render(); const b = $("#fBus"); b.focus(); b.setSelectionRange(p, p); }
+  if (rNom && (t.id === "nTexto" || t.id === "nMat")) { rNom[t.id === "nTexto" ? "texto" : "material"] = t.value; return; }
   if (t.id === "rBus") { rBus = t.value; const p = t.selectionStart; render(); const b = $("#rBus"); b.focus(); b.setSelectionRange(p, p); }
 });
 document.addEventListener("change", (e) => {
@@ -344,6 +367,7 @@ document.addEventListener("change", (e) => {
   if (t.id === "fObra") { fObra = t.value; render(); return; }
   if (t.id === "fDesde" || t.id === "fHasta") { if (t.id === "fDesde") fDesde = t.value; else fHasta = t.value; if (t.value) fMes = ""; rSel = new Set(); render(); return; }
   if (t.id === "rObra") { rObra = t.value; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
+  if (t.id === "nProv" && rNom) { rNom.soloProv = t.checked; return; }
   if (t.id === "rSolo") { rSolo = t.checked; renderKeep(); return; }
   if (t.id === "rIgual") { rIgual = t.checked; return; }
   if (t.id === "rMasivo") { rMasivo = t.value; return; }
@@ -361,6 +385,9 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.ver) return verDetalle(b.dataset.ver);
   if (b.dataset.rord) { rOrd = { k: b.dataset.rord, d: rOrd.k === b.dataset.rord ? -rOrd.d : 1 }; renderKeep(); return; }
   if (b.dataset.act === "rcsv") return descargarCsv();
+  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; const cod = (x.descripcion.match(/\b(?=[A-Z0-9-]*\d)[A-Z0-9-]{6,}\b/i) || [])[0]; rNom = { id: x.id, texto: cod || x.descripcion.trim(), material: x.material || "", soloProv: true }; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.act === "nomNo") { rNom = null; renderKeep(); return; }
+  if (b.dataset.act === "nomOk") return guardarNombre();
   if (b.dataset.act === "rasignar") { if (!rMasivo) return toast("Elige el rubro para los seleccionados."); const ids = [...rSel]; rSel = new Set(); await guardarRubros(ids, rMasivo === "_sin" ? "" : rMasivo); return; }
   if (b.dataset.okrubro) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.okrubro); if (x) await guardarRubro(x.id, x.rubro_id); return; }
   if (b.dataset.arch) return abrirArchivo(b.dataset.arch);

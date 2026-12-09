@@ -187,3 +187,23 @@ begin
      where nombre = 'Facturas SRI' and coalesce(url, '') = '';
   end if;
 end $$;
+
+-- Equivalencias de materiales: código o texto con que factura un proveedor → nombre propio del material.
+-- Las funciones facturas_nombrar, facturas_clasificar y materiales_aplicar están en la migración
+-- «material_equivalencias» del proyecto.
+alter table public.facturas_proveedor_detalle add column if not exists material text;
+create table if not exists public.material_equivalencias (
+  id uuid primary key default gen_random_uuid(),
+  ruc_emisor text,
+  patron text not null,
+  material text not null,
+  activa boolean not null default true,
+  creado_por uuid default auth.uid(),
+  creado timestamptz not null default now()
+);
+alter table public.material_equivalencias enable row level security;
+drop policy if exists material_equivalencias_ver on public.material_equivalencias;
+create policy material_equivalencias_ver on public.material_equivalencias for select to authenticated using (true);
+drop policy if exists material_equivalencias_admin on public.material_equivalencias;
+create policy material_equivalencias_admin on public.material_equivalencias for all to authenticated
+  using (public.es_admin()) with check (public.es_admin());
