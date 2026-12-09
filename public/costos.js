@@ -130,7 +130,7 @@ async function cargarObra() {
     const q = async (fn) => { try { const { data, error } = await fn(); return error ? null : data || []; } catch (_) { return null; } };
     const [g, r, p, s, sp, mt, rl, oc] = await Promise.all([
       q(() => sb.from("gastos").select("*").eq("obra_id", obraId).order("fecha", { ascending: false })),
-      q(() => sb.from("rubros").select("id,codigo,descripcion,unidad,cantidad,precio,costo,capitulo,adicional").eq("obra_id", obraId).order("orden")),
+      q(() => sb.from("rubros").select("id,codigo,descripcion,unidad,cantidad,precio,costo,capitulo,adicional").eq("obra_id", obraId).neq("tipo", "real").order("orden")),
       q(() => sb.from("planillas").select("id,numero,fecha,estado,totales").eq("obra_id", obraId).order("numero")),
       q(() => sb.from("subcontratos").select("id,numero,contratista,estado,monto,items").eq("obra_id", obraId).order("numero")),
       q(() => sb.from("subcontrato_planillas").select("id,subcontrato_id,numero,fecha,estado,totales").eq("obra_id", obraId).order("numero")),

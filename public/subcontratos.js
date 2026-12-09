@@ -112,8 +112,9 @@ async function cargarObra() {
 }
 async function cargarRubrosObra() {
   if (rubrosObra) return;
-  const { data, error } = await sb.from("rubros").select("id,codigo,descripcion,unidad,cantidad,capitulo").eq("obra_id", obraId).order("orden");
+  const { data, error } = await sb.from("rubros").select("id,codigo,descripcion,unidad,cantidad,capitulo,tipo").eq("obra_id", obraId).order("orden");
   rubrosObra = error ? [] : data || [];
+  if (rubrosObra.some((r) => r.tipo === "real")) rubrosObra = rubrosObra.filter((r) => r.tipo === "real");
 }
 
 /* ---------- render ---------- */

@@ -69,7 +69,7 @@ async function cargarObra() {
   c.items = c.items || {}; c.extra = c.extra || []; c.recepcion = c.recepcion || {};
   // lo que la plataforma ya sabe de esta obra
   const [rub, gar, prop, act, rdi, subs, pls, spl] = await Promise.all([
-    q(() => sb.from("rubros").select("cantidad,precio,adicional").eq("obra_id", obraId)),
+    q(() => sb.from("rubros").select("cantidad,precio,adicional").eq("obra_id", obraId).neq("tipo", "real")),
     q(() => sb.from("garantias").select("direccion,tipo,estado,monto").eq("obra_id", obraId)),
     q(() => sb.from("propuestas").select("codigo").eq("obra_id", obraId)),
     q(() => sb.from("actas").select("numero").eq("obra_id", obraId)),

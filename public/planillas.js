@@ -26,7 +26,9 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 let sb = null, user = null, perfil = null;
 let obras = [], obraId = "", rubros = [], planillas = [];
 let view = "lista", draft = null, dirty = false, filtro = "", soloConCant = false, confirm = null, importTxt = "", importPrev = null, nuevoRubro = null, edRub = false;
-let vinc = [], vForm = null, vOpc = null;   // vínculos de cantidad: rubro ↔ armado / subcontrato / medición
+let vinc = [], vForm = null, vOpc = null;
+let reales = [], pVista = "inicial", realLista = false;   // presupuesto real (de control), aparte del inicial que se planilla
+const todosRub = () => rubros.concat(reales);   // vínculos de cantidad: rubro ↔ armado / subcontrato / medición
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 
@@ -76,7 +78,7 @@ async function fetchAll(build) {
 }
 let sinTablas = false;
 async function cargarObra() {
-  rubros = []; planillas = []; sinTablas = false; vinc = []; vForm = null; vOpc = null;
+  rubros = []; reales = []; planillas = []; sinTablas = false; vinc = []; vForm = null; vOpc = null;
   if (obraId) {
     try {
       const [rs, ps] = await Promise.all([
@@ -84,7 +86,7 @@ async function cargarObra() {
         sb.from("planillas").select("*").eq("obra_id", obraId).order("numero")
       ]);
       if (ps.error) throw ps.error;
-      rubros = rs; planillas = ps.data || [];
+      rubros = rs.filter((r) => r.tipo !== "real"); reales = rs.filter((r) => r.tipo === "real"); planillas = ps.data || [];
       const vs = await sb.from("rubro_vinculos_calc").select("*").eq("obra_id", obraId).order("creado"); vinc = vs.error ? [] : vs.data || [];
     } catch (e) { sinTablas = true; }
   }
@@ -129,6 +131,8 @@ function renderLista(m) {
     : `<div class="empty"><span>Aún no hay planillas de esta obra.</span><button class="btn hivis" type="button" data-act="nueva">+ Primera planilla</button></div>`}</div>`;
 }
 function renderPresupuesto(m) {
+  if (pVista === "real" && esAdmin() && reales.length) return renderReal(m);
+  const bloq = reales.length > 0;
   const usados = new Set(planillas.flatMap((p) => Object.keys(p.cantidades || {}).filter((k) => num(p.cantidades[k]))));
   const { t } = calcular(null);
   let cap = null;
@@ -137,11 +141,12 @@ function renderPresupuesto(m) {
     if ((r.capitulo || "") !== cap) { cap = r.capitulo || ""; if (cap) h += `<div class="capt">${esc(cap)}</div>`; }
     return h + `<div class="rub${r.adicional ? " adic" : ""}"><span class="cod">${esc(r.codigo || "")}</span><span class="ds">${esc(r.descripcion)}${r.adicional ? ' <span class="pill ex">Adicional</span>' : ""}</span>
       <span class="nm">${qty(num(r.cantidad))} ${esc(r.unidad || "")} × ${money(num(r.precio))}</span><span class="nm b">${money(num(r.cantidad) * num(r.precio))}</span>
-      ${esAdmin() && !usados.has(r.id) ? `<button class="x" type="button" data-delrub="${esc(r.id)}" aria-label="Quitar rubro">×</button>` : "<span></span>"}</div>` + vincHtml(r);
+      ${esAdmin() && !usados.has(r.id) && (!bloq || r.adicional) ? `<button class="x" type="button" data-delrub="${esc(r.id)}" aria-label="Quitar rubro">×</button>` : "<span></span>"}</div>` + (bloq ? realesHtml(r) : vincHtml(r));
   }).join("");
   const nr = nuevoRubro;
   m.innerHTML = `
   <div class="listhead"><h1>Presupuesto</h1><button class="btn ghost" type="button" data-act="volver">← Planillas</button></div>
+  ${presTabs()}
   <section class="obracard"><div class="kpis"><div><small>Contrato</small><b>${money(t.contrato)}</b></div><div><small>Adicionales</small><b>${money(t.adicionales)}</b></div><div><small>Total</small><b>${money(t.total)}</b></div><div><small>Rubros</small><b>${rubros.length}</b></div></div></section>
   ${esAdmin() ? `
   <details class="sec"${rubros.length ? "" : " open"}><summary><h2>Pegar desde Excel</h2><span class="sum">${rubros.length ? "agrega al final" : "presupuesto inicial"}</span></summary><div class="body">
@@ -162,7 +167,7 @@ function renderPresupuesto(m) {
     <label class="chk" for="nrAdic"><input type="checkbox" id="nrAdic" data-nrc="adicional"${!nr || nr.adicional ? " checked" : ""}>Obra adicional (fuera del contrato)</label>
     <div><button class="btn primary" type="button" data-act="agregarRubro">Agregar rubro</button></div>
   </div></details>` : ""}
-  ${esAdmin() && rubros.length ? `<div><button class="btn sm" type="button" data-act="edrub">${edRub ? "Terminar edición" : "Editar como tabla (tipo Excel)"}</button></div>` : ""}${edRub && esAdmin() ? tablaRubros() : ""}<div class="rubros"${edRub && esAdmin() ? " hidden" : ""}>${filas || `<div class="empty"><span>Sin rubros todavía.</span></div>`}</div>`;
+  ${esAdmin() && rubros.length && !bloq ? `<div><button class="btn sm" type="button" data-act="edrub">${edRub ? "Terminar edición" : "Editar como tabla (tipo Excel)"}</button></div>` : ""}${edRub && esAdmin() ? tablaRubros() : ""}<div class="rubros"${edRub && esAdmin() ? " hidden" : ""}>${filas || `<div class="empty"><span>Sin rubros todavía.</span></div>`}</div>`;
 }
 function renderEditor(m) {
   const d = draft, cfg = d.config, bloqueada = d.estado !== "borrador";
@@ -289,7 +294,7 @@ async function agregarRubro() {
   const r = nuevoRubro || {};
   if (!(r.descripcion || "").trim()) return toast("Escribe la descripción del rubro.");
   const row = { obra_id: obraId, codigo: r.codigo || "", descripcion: r.descripcion.trim(), unidad: r.unidad || "", cantidad: num(r.cantidad), precio: num(r.precio),
-    capitulo: r.capitulo || (r.adicional !== false ? "OBRAS ADICIONALES" : ""), adicional: r.adicional !== false, orden: rubros.reduce((m, x) => Math.max(m, x.orden || 0), 0) + 10 };
+    capitulo: r.capitulo || (r.adicional !== false ? "OBRAS ADICIONALES" : ""), adicional: r.adicional !== false || reales.length > 0, orden: rubros.reduce((m, x) => Math.max(m, x.orden || 0), 0) + 10 };
   const { error } = await sb.from("rubros").insert(row);
   if (error) return toast("No se pudo agregar: " + error.message);
   nuevoRubro = null; toast("Rubro agregado"); await cargarObra(); view = "presupuesto"; render();
@@ -452,7 +457,7 @@ document.addEventListener("click", async (e) => {
   if (a === "presupuesto") { view = "presupuesto"; render(); window.scrollTo(0, 0); return; }
   if (a === "volver") { view = "lista"; render(); return; }
   if (a === "nueva") return nueva();
-  if (a === "previsualizar") { importTxt = $("#impTxt").value; importPrev = parsePegado(importTxt, $("#impAdic").checked); if (!importPrev.filas.length) toast("No encontré rubros. Revisa que copiaste las columnas desde Excel."); render(); return; }
+  if (a === "previsualizar") { importTxt = $("#impTxt").value; importPrev = parsePegado(importTxt, $("#impAdic").checked || reales.length > 0); if (!importPrev.filas.length) toast("No encontré rubros. Revisa que copiaste las columnas desde Excel."); render(); return; }
   if (a === "importar") return importar();
   if (a === "agregarRubro") return agregarRubro();
   if (a === "borrar") { confirm = "del"; render(); return; }
@@ -550,9 +555,9 @@ async function vincGuardar() {
   toast("Cantidad vinculada"); await cargarObra(); view = "presupuesto"; render();
 }
 function vincLinea(l, bloqueada) {
-  const s = vincSum(l.r); if (!s) return "";
+  const s = sugerencia(l.r); if (!s) return "";
   const falta = Math.max(0, r4(s.sug - l.ant));
-  return `<div class="vline"><span>Según ${esc([...new Set(s.vs.map((v) => FUENTES[v.fuente].toLowerCase()))].join(" y "))}: ${qty(s.ejec)} de ${qty(s.base)} (${pct(s.p)}) → acumulado ${qty(s.sug)} ${esc(l.r.unidad || "")}</span>
+  return `<div class="vline"><span>${esc(s.txt)} → acumulado ${qty(s.sug)} ${esc(l.r.unidad || "")}</span>
     ${bloqueada ? "" : `<button class="btn sm" type="button" data-tomar="${esc(l.r.id)}">Tomar ${qty(falta)}</button>`}</div>`;
 }
 document.addEventListener("input", (e) => { const t = e.target; if (vForm && t.dataset && t.dataset.vf && t.tagName === "INPUT") vForm[t.dataset.vf] = t.value; });
@@ -570,13 +575,13 @@ document.addEventListener("click", async (e) => {
     if (error) return toast("No se pudo quitar el vínculo."); await cargarObra(); view = "presupuesto"; render(); return;
   }
   if (b.dataset.usarbase) {
-    const r = rubros.find((x) => x.id === b.dataset.usarbase), s = r && vincSum(r); if (!s) return;
+    const r = todosRub().find((x) => x.id === b.dataset.usarbase), s = r && vincSum(r); if (!s) return;
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Cambiar la cantidad del presupuesto? Toca otra vez"; return; }
     const { error } = await sb.from("rubros").update({ cantidad: r4(s.base) }).eq("id", r.id);
     if (error) return toast("No se pudo cambiar: " + error.message); toast("Cantidad del presupuesto actualizada"); await cargarObra(); view = "presupuesto"; render(); return;
   }
   if (b.dataset.tomar && draft) {
-    const r = rubros.find((x) => x.id === b.dataset.tomar), l = r && calcular(draft).lineas.find((x) => x.r.id === r.id), s = r && vincSum(r); if (!l || !s) return;
+    const r = rubros.find((x) => x.id === b.dataset.tomar), l = r && calcular(draft).lineas.find((x) => x.r.id === r.id), s = r && sugerencia(r); if (!l || !s) return;
     draft.cantidades = draft.cantidades || {}; draft.cantidades[r.id] = String(Math.max(0, r4(s.sug - l.ant))); render(); setDirty(true);
   }
 });
@@ -590,8 +595,8 @@ function tablaRubros() {
     <td>${inp(r, "cantidad", "n", ' inputmode="decimal"')}</td><td>${inp(r, "precio", "n", ' inputmode="decimal"')}</td><td class="tot">${money(num(r.cantidad) * num(r.precio))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 async function guardarCelda(t) {
-  const r = rubros.find((x) => String(x.id) === t.dataset.er), f = t.dataset.f; if (!r) return;
-  const esNum = f === "cantidad" || f === "precio", v = esNum ? num(t.value) : t.value.trim();
+  const r = todosRub().find((x) => String(x.id) === t.dataset.er), f = t.dataset.f; if (!r) return;
+  const esNum = f === "cantidad" || f === "precio" || f === "ejecutado", v = esNum ? num(t.value) : t.value.trim();
   if (f === "descripcion" && !v) { t.value = r.descripcion; return toast("La descripción no puede quedar vacía."); }
   if (String(r[f] ?? "") === String(v)) return;
   const { error } = await sb.from("rubros").update({ [f]: v }).eq("id", r.id);
@@ -601,6 +606,94 @@ async function guardarCelda(t) {
 }
 document.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.er) guardarCelda(e.target); });
 document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.act === "edrub") { edRub = !edRub; view = "presupuesto"; render(); } });
+
+/* ---------- dos presupuestos: inicial (contrato, bloqueado) y real (control) ---------- */
+// Cantidad ejecutada de un rubro real: la de su vínculo (armado, subcontrato, planos) o la escrita a mano
+const ejecReal = (r) => { const s = vincSum(r); return s ? s.sug : num(r.ejecutado); };
+const hijosDe = (rid) => reales.filter((x) => x.origen_id === rid);
+// Avance sugerido para un rubro del inicial: suma de cantidades ejecutadas de sus rubros reales
+function sugerencia(r) {
+  const hs = hijosDe(r.id);
+  if (hs.length) return { sug: r4(hs.reduce((t, h) => t + ejecReal(h), 0)), txt: "Presupuesto real: " + hs.length + (hs.length === 1 ? " rubro" : " rubros sumados") };
+  if (reales.length) return null;
+  const s = vincSum(r);
+  return s ? { sug: s.sug, txt: "Según " + [...new Set(s.vs.map((v) => FUENTES[v.fuente].toLowerCase()))].join(" y ") + ": " + qty(s.ejec) + " de " + qty(s.base) + " (" + pct(s.p) + ")" } : null;
+}
+function presTabs() {
+  if (!esAdmin() || !rubros.length && !reales.length) return "";
+  if (!reales.length) return `<div class="pastebox"><span class="code">Hoy hay un solo presupuesto. Al crear el <b>presupuesto real</b> se copia el inicial, el inicial queda bloqueado para las planillas (solo admite obras adicionales) y los materiales de facturas y los vínculos de cantidad pasan al real.</span>
+    <div><button class="btn sm primary" type="button" data-act="crearReal">Crear presupuesto real</button></div></div>`;
+  return `<div class="ptabs"><button class="btn sm${pVista === "inicial" ? " on" : ""}" type="button" data-pv="inicial">Inicial (contrato)</button><button class="btn sm${pVista === "real" ? " on" : ""}" type="button" data-pv="real">Real (control)</button></div>`;
+}
+function realesHtml(r) {
+  const hs = hijosDe(r.id);
+  return `<div class="vinc"><span class="code">${hs.length ? "En el real: " + hs.length + (hs.length === 1 ? " rubro" : " rubros") + " · " + qty(hs.reduce((t, h) => t + num(h.cantidad), 0)) + " " + esc(r.unidad || "") + " presupuestado · " + qty(hs.reduce((t, h) => t + ejecReal(h), 0)) + " ejecutado" : "Ningún rubro del real se planilla aquí"}</span></div>`;
+}
+function renderReal(m) {
+  const tIni = rubros.reduce((t, r) => t + num(r.cantidad) * num(r.precio), 0), tReal = reales.reduce((t, r) => t + num(r.cantidad) * num(r.precio), 0);
+  const inp = (r, f, cls, extra) => `<input class="${cls || ""}" data-er="${esc(r.id)}" data-f="${f}" value="${esc(r[f] ?? "")}"${extra || ""}>`;
+  const oTxt = (id) => { const o = rubros.find((x) => x.id === id); return o ? (o.codigo ? o.codigo + " · " : "") + o.descripcion.slice(0, 40) : "No se planilla"; };
+  const tabla = `<span class="code">Cada cambio se guarda solo al salir de la celda. «Se planilla en» indica a qué rubro del inicial suma su cantidad ejecutada; varios rubros pueden sumar al mismo.</span>
+  <div class="tblx"><table><thead><tr><th>Código</th><th>Capítulo</th><th>Descripción</th><th>Unidad</th><th>Cantidad</th><th>P. unitario</th><th>Total</th><th>Ejecutado</th><th>Se planilla en</th><th></th></tr></thead>
+  <tbody>${reales.map((r) => { const s = vincSum(r); return `<tr class="${r.origen_id ? "" : "sinpar"}"><td>${inp(r, "codigo", "c1")}</td><td>${inp(r, "capitulo", "c2")}</td><td>${inp(r, "descripcion", "c3")}</td><td>${inp(r, "unidad", "c1")}</td>
+    <td>${inp(r, "cantidad", "n", ' inputmode="decimal"')}</td><td>${inp(r, "precio", "n", ' inputmode="decimal"')}</td><td class="tot">${money(num(r.cantidad) * num(r.precio))}</td>
+    ${s ? `<td class="ro" title="Viene de su vínculo de cantidad">${qty(s.sug)}</td>` : `<td>${inp(r, "ejecutado", "n", ' inputmode="decimal" placeholder="0"')}</td>`}
+    <td><select data-orig="${esc(r.id)}" data-lazy="1"><option value="${esc(r.origen_id || "")}">${esc(oTxt(r.origen_id))}</option></select></td>
+    <td class="ac"><button type="button" data-dupreal="${esc(r.id)}" title="Dividir: crea otro rubro igual para repartir">dividir</button><button type="button" data-delreal="${esc(r.id)}" aria-label="Quitar rubro">×</button></td></tr>`; }).join("")}</tbody></table></div>`;
+  const lista = `<div class="rubros">${reales.map((r) => `<div class="rub"><span class="cod">${esc(r.codigo || "")}</span><span class="ds">${esc(r.descripcion)}</span>
+      <span class="nm">${qty(num(r.cantidad))} ${esc(r.unidad || "")} × ${money(num(r.precio))}</span><span class="nm b">${money(num(r.cantidad) * num(r.precio))}</span><span></span></div>` + vincHtml(r)).join("")}</div>`;
+  m.innerHTML = `
+  <div class="listhead"><h1>Presupuesto real</h1><button class="btn ghost" type="button" data-act="volver">← Planillas</button></div>
+  ${presTabs()}
+  <section class="obracard"><div class="kpis"><div><small>Inicial (contrato)</small><b>${money(tIni)}</b></div><div><small>Real (control)</small><b>${money(tReal)}</b></div>
+    <div><small>Diferencia</small><b>${money(tIni - tReal)}</b></div><div><small>Rubros</small><b>${reales.length}</b></div></div></section>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" data-act="nuevoReal">+ Rubro real</button>
+    <button class="btn sm" type="button" data-act="realLista">${realLista ? "Ver como tabla" : "Vincular cantidades (armado, subcontratos, planos)"}</button></div>
+  ${realLista ? lista : tabla}`;
+}
+async function recargarReal() { const y = window.scrollY; await cargarObra(); view = "presupuesto"; pVista = "real"; render(); window.scrollTo(0, y); }
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target; if (!t.dataset || !t.dataset.orig || !t.dataset.lazy) return;
+  const r = reales.find((x) => x.id === t.dataset.orig); let cap = null, h = `<option value="">No se planilla</option>`;
+  for (const o of rubros) { if ((o.capitulo || "") !== cap) { if (cap !== null) h += "</optgroup>"; cap = o.capitulo || ""; h += `<optgroup label="${esc(cap || "Sin capítulo")}">`; } h += `<option value="${esc(o.id)}"${r && r.origen_id === o.id ? " selected" : ""}>${esc((o.codigo ? o.codigo + " · " : "") + o.descripcion)}</option>`; }
+  t.innerHTML = h + (cap !== null ? "</optgroup>" : ""); delete t.dataset.lazy;
+});
+document.addEventListener("change", async (e) => {
+  const t = e.target; if (!t.dataset || !t.dataset.orig) return;
+  const r = reales.find((x) => x.id === t.dataset.orig); if (!r) return;
+  const { error } = await sb.from("rubros").update({ origen_id: t.value || null }).eq("id", r.id);
+  if (error) return toast("No se pudo guardar: " + error.message);
+  r.origen_id = t.value || null; t.closest("tr").classList.toggle("sinpar", !r.origen_id); toast("Guardado");
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.pv) { pVista = b.dataset.pv; view = "presupuesto"; render(); return; }
+  const a = b.dataset.act;
+  if (a === "realLista") { realLista = !realLista; render(); return; }
+  if (a === "crearReal") {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Crear el real y bloquear el inicial? Toca otra vez"; return; }
+    b.disabled = true; const { data, error } = await sb.rpc("presupuesto_real_crear", { p_obra: obraId });
+    if (error) { b.disabled = false; return toast("No se pudo crear: " + error.message); }
+    toast("Presupuesto real creado con " + (data || 0) + " rubros"); await cargarObra(); view = "presupuesto"; pVista = "real"; render(); return;
+  }
+  if (a === "nuevoReal") {
+    const { error } = await sb.from("rubros").insert({ obra_id: obraId, tipo: "real", codigo: "", descripcion: "Nuevo rubro", unidad: "", cantidad: 0, precio: 0, capitulo: "", adicional: false, orden: reales.reduce((m, x) => Math.max(m, x.orden || 0), 0) + 10 });
+    if (error) return toast("No se pudo agregar: " + error.message); await recargarReal(); toast("Rubro agregado al final de la tabla"); return;
+  }
+  if (b.dataset.dupreal) {
+    const r = reales.find((x) => x.id === b.dataset.dupreal); if (!r) return;
+    const { error } = await sb.from("rubros").insert({ obra_id: obraId, tipo: "real", codigo: r.codigo || "", descripcion: r.descripcion + " (parte 2)", unidad: r.unidad || "", cantidad: 0, precio: num(r.precio), capitulo: r.capitulo || "", adicional: false, orden: (r.orden || 0) + 1, origen_id: r.origen_id || null });
+    if (error) return toast("No se pudo dividir: " + error.message); await recargarReal(); toast("Rubro dividido: reparte las cantidades entre los dos"); return;
+  }
+  if (b.dataset.delreal) {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿quitar?"; setTimeout(() => { b.dataset.sure = ""; b.textContent = "×"; }, 3000); return; }
+    const id = b.dataset.delreal;
+    await sb.from("facturas_proveedor_detalle").update({ rubro_id: null, rubro_confianza: "sin_rubro", rubro_nota: "Su rubro del presupuesto real fue quitado" }).eq("rubro_id", id);
+    const { error } = await sb.from("rubros").delete().eq("id", id);
+    if (error) return toast("No se pudo quitar: " + error.message); await recargarReal(); return;
+  }
+});
+
 
 /* ---------- arranque ---------- */
 (async () => {
