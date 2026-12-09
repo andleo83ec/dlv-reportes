@@ -63,3 +63,30 @@ create policy planillas_editar on public.planillas for update to authenticated
 drop policy if exists planillas_borrar on public.planillas;
 create policy planillas_borrar on public.planillas for delete to authenticated
   using (public.es_admin());
+
+-- Vínculos de cantidad: cada rubro puede tomar su cantidad base y su avance del control de armado,
+-- de un rubro de subcontrato o de una medición propia (planos).
+create table if not exists public.rubro_vinculos (
+  id uuid primary key default gen_random_uuid(),
+  obra_id uuid not null references public.obras(id) on delete cascade,
+  rubro_id uuid not null references public.rubros(id) on delete cascade,
+  fuente text not null check (fuente in ('armado','subcontrato','medicion')),
+  filtro jsonb not null default '{}'::jsonb,
+  etiqueta text,
+  cantidad numeric,
+  ejecutado numeric,
+  modo text not null default 'proporcional' check (modo in ('proporcional','directa')),
+  creado_por uuid default auth.uid(),
+  creado timestamptz not null default now()
+);
+create index if not exists rubro_vinculos_obra on public.rubro_vinculos(obra_id);
+create index if not exists rubro_vinculos_rubro on public.rubro_vinculos(rubro_id);
+alter table public.rubro_vinculos enable row level security;
+drop policy if exists rubro_vinculos_ver on public.rubro_vinculos;
+create policy rubro_vinculos_ver on public.rubro_vinculos for select to authenticated
+  using (public.es_admin() or public.es_miembro(obra_id));
+drop policy if exists rubro_vinculos_admin on public.rubro_vinculos;
+create policy rubro_vinculos_admin on public.rubro_vinculos for all to authenticated
+  using (public.es_admin()) with check (public.es_admin());
+-- La vista rubro_vinculos_calc (base y ejecutado por vínculo) depende de armado.sql y subcontratos.sql:
+-- está en la migración «rubro_vinculos» del proyecto.
