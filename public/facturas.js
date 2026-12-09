@@ -23,6 +23,7 @@ const ORIG = { correo: "correo", listado_sri: "listado SRI", manual: "a mano" };
 
 let sb = null, user = null, perfil = null, obras = [], provs = [], facts = [], links = [], ocs = [], reglas = [], detalle = {}, sinTablas = false, estado = null;
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
+let rObra = "", rVer = "revisar", rBus = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obraNom = (id) => (obras.find((o) => o.id === id) || {}).nombre || "";
 const signo = (f) => (f.cod_doc === "04" ? -1 : 1); // la nota de crédito resta
@@ -73,8 +74,8 @@ function render() {
     <div><small>Validadas en ${MESES[+mes.slice(5) - 1]}</small><b>${delMes.length}</b></div><div><small>Cargado a obras en el mes</small><b>${money(cargado)}</b></div></div>
     ${estado && estado.ok ? `<span class="code">Llegan solas por correo y se validan en el SRI${estado.facturas && estado.facturas.ruc.length ? " · RUC " + esc(estado.facturas.ruc.join(", ")) : ""}.</span>` : ""}
   </section>
-  <div class="segtabs cuatro" role="tablist">${[["asignar", "Por asignar (" + pend.length + ")"], ["todas", "Todas"], ["sri", "SRI" + (problemas.length + esperando.length ? " (" + (problemas.length + esperando.length) + ")" : "")], ["conciliar", "Conciliar"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
-  ${tab === "asignar" ? htmlAsignar(pend) : tab === "todas" ? htmlTodas() : tab === "sri" ? htmlSri(esperando, problemas) : htmlConciliar()}`;
+  <div class="segtabs cinco" role="tablist">${[["asignar", "Por asignar (" + pend.length + ")"], ["todas", "Todas"], ["rubros", "Rubros"], ["sri", "SRI" + (problemas.length + esperando.length ? " (" + (problemas.length + esperando.length) + ")" : "")], ["conciliar", "Conciliar"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
+  ${tab === "asignar" ? htmlAsignar(pend) : tab === "todas" ? htmlTodas() : tab === "rubros" ? htmlRubros() : tab === "sri" ? htmlSri(esperando, problemas) : htmlConciliar()}`;
 }
 function sugerida(f) {
   if (f.obra_sugerida_id) return f.obra_sugerida_id;
@@ -119,7 +120,7 @@ function htmlTodas() {
   <div class="list">${lista.slice(0, 300).map((f) => { const l = enOC(f), oc = l && ocs.find((o) => o.id === l.orden_id); return `
     <button class="rep fr" type="button" data-ver="${esc(f.clave_acceso)}"><span style="min-width:0;display:flex;flex-direction:column;gap:2px"><span class="t">${esc(f.razon_social || f.ruc_emisor)}</span>
       <span class="d">${esc([TIPOS[f.tipo] || f.tipo, f.numero, fmtF(f.fecha_emision)].join(" · "))}</span>
-      <span>${oc ? `<span class="pill">${esc(oc.numero || "OC")} · ${esc(obraNom(oc.obra_id))}</span>` : f.obra_id ? `<span class="pill">${esc(obraNom(f.obra_id))}</span>` : f.categoria === "oficina" ? `<span class="pill">Oficina</span>` : `<span class="pill gp-aviso">Por asignar</span>`}${f.en_listado_sri ? "" : ` <span class="pill">aún no en el listado SRI</span>`}</span></span>
+      <span>${oc ? `<span class="pill">${esc(oc.numero || "OC")} · ${esc(obraNom(oc.obra_id))}</span>` : f.obra_id ? `<span class="pill${f.asignada_por === "asumida_por_carpeta" ? " rojo" : ""}">${esc(obraNom(f.obra_id))}${f.asignada_por === "asumida_por_carpeta" ? " · obra asumida" : ""}</span>` : f.categoria === "oficina" ? `<span class="pill">Oficina</span>` : `<span class="pill gp-aviso">Por asignar</span>`}${f.en_listado_sri ? "" : ` <span class="pill">aún no en el listado SRI</span>`}</span></span>
       <b class="mt">${money(signo(f) * num(f.subtotal))}</b></button>
     ${abierto === f.clave_acceso ? htmlDetalle(f) + (f.obra_id || f.categoria === "oficina" ? `<div><button class="btn sm ghost" type="button" data-desasignar="${esc(f.clave_acceso)}">Quitar la asignación${f.gasto_id ? " y su gasto" : ""}</button></div>` : "") : ""}`; }).join("") || `<div class="empty"><span>No hay comprobantes con ese filtro.</span></div>`}</div>`;
 }
@@ -148,6 +149,72 @@ function htmlConciliar() {
     <span class="code">Si la información adicional de la factura o el asunto del correo contiene esta palabra, se sugiere la obra (sin tildes ni mayúsculas). También puedes fijar la obra por defecto de un proveedor en Compras → Proveedores.</span>
     <div class="mini">${reglas.map((g) => `<div><span>«${esc(g.patron)}» → ${esc(obraNom(g.obra_id))}</span><button class="x" type="button" data-delregla="${esc(g.id)}" aria-label="Quitar">×</button></div>`).join("") || `<span class="code">Sin reglas todavía.</span>`}</div>
     <div class="grid3"><label class="fld"><span>Palabra</span><input id="rPat" type="text" placeholder="turi"></label><label class="fld"><span>Obra</span><select id="rObra">${obras.map((o) => `<option value="${esc(o.id)}">${esc(o.nombre)}</option>`).join("")}</select></label><div style="align-self:end"><button class="btn" type="button" data-act="regla">Agregar</button></div></div></section>`;
+}
+
+/* ---------- materiales por rubro ---------- */
+const porRevisar = (x) => !x.rubro_id || x.rubro_confianza === "baja" || x.rubro_confianza === "sin_rubro";
+const rubroTxt = (r) => (r.codigo ? r.codigo + " " : "") + r.descripcion;
+async function cargarRubros(obra) {
+  if (!obra) return;
+  rCargando = true; rError = ""; render();
+  try {
+    const rb = await sb.from("rubros").select("id,codigo,descripcion,capitulo,orden").eq("obra_id", obra).order("orden");
+    if (rb.error) throw rb.error;
+    rRubros[obra] = rb.data || [];
+    const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
+    for (let i = 0; i < claves.length; i += 80) {
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 80)).order("clave_acceso").order("linea");
+      if (error) throw error;
+      lin.push(...(data || []));
+    }
+    const porClave = Object.fromEntries(fs.map((f) => [f.clave_acceso, f]));
+    lin.forEach((x) => { x.f = porClave[x.clave_acceso]; });
+    lin.sort((a, b) => String(b.f.fecha_emision).localeCompare(String(a.f.fecha_emision)) || a.clave_acceso.localeCompare(b.clave_acceso) || a.linea - b.linea);
+    rLineas[obra] = lin;
+  } catch (e) { rError = /rubro_confianza|rubro_nota/.test(e.message || "") ? "Falta actualizar la base: ejecuta supabase/integraciones.sql en Supabase → SQL Editor y recarga." : "No se pudo cargar: " + (e.message || e); }
+  rCargando = false; render();
+}
+function opcionesRubro(obra, actual) {
+  const rs = rRubros[obra] || [], caps = [];
+  rs.forEach((r) => { const c = r.capitulo || "Sin capítulo"; let g = caps.find((x) => x.c === c); if (!g) caps.push(g = { c, rs: [] }); g.rs.push(r); });
+  return `<option value="">Sin rubro</option>` + caps.map((g) => `<optgroup label="${esc(g.c)}">${g.rs.map((r) => `<option value="${esc(r.id)}"${r.id === actual ? " selected" : ""}>${esc(rubroTxt(r))}</option>`).join("")}</optgroup>`).join("");
+}
+function htmlRubros() {
+  const conFact = obras.filter((o) => facts.some((f) => f.obra_id === o.id && f.estado === "procesada"));
+  if (!conFact.length) return `<div class="empty"><b>Todavía no hay facturas asignadas a una obra.</b><span>Asigna las facturas en «Por asignar» y aquí se reparten sus materiales por rubro.</span></div>`;
+  if (!rObra || !conFact.some((o) => o.id === rObra)) rObra = conFact[0].id;
+  const cab = `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, proveedor…" value="${esc(rBus)}"></label>
+    <label class="fld"><span>Obra</span><select id="rObra">${conFact.map((o) => `<option value="${esc(o.id)}"${rObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
+    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option></select></label></div>`;
+  if (rError) return cab + `<div class="empty"><span>${esc(rError)}</span></div>`;
+  const lin = rLineas[rObra];
+  if (!lin) { if (!rCargando) setTimeout(() => cargarRubros(rObra), 0); return cab + `<div class="empty"><span>Cargando materiales…</span></div>`; }
+  const rs = rRubros[rObra] || [], pend = lin.filter(porRevisar), tot = lin.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
+  const kp = `<section class="obracard"><div class="kpis"><div><small>Materiales</small><b>${lin.length}</b></div><div><small>Por revisar</small><b class="${pend.length ? "rojo" : ""}">${pend.length}</b></div>
+    <div><small>Valor por revisar</small><b>${money(pend.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0))}</b></div><div><small>Total sin IVA</small><b>${money(tot)}</b></div></div>
+    ${rs.length ? "" : `<span class="code">Esta obra no tiene presupuesto cargado: carga los rubros en Estado de pago para poder clasificar.</span>`}</section>`;
+  if (rVer === "resumen") {
+    const g = {};
+    lin.forEach((x) => { const k = x.rubro_id || ""; (g[k] = g[k] || { n: 0, s: 0, rev: 0 }); g[k].n++; g[k].s += signo(x.f) * num(x.subtotal); if (porRevisar(x)) g[k].rev++; });
+    const filas = [...rs.filter((r) => g[r.id]).map((r) => [rubroTxt(r), g[r.id]]), ...(g[""] ? [["Sin rubro", g[""]]] : [])];
+    return cab + kp + `<div class="tblw"><table><thead><tr><th>Rubro</th><th>Materiales</th><th>Por revisar</th><th>Subtotal</th></tr></thead><tbody>${filas.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${v.n}</td><td>${v.rev ? `<span class="rojo">${v.rev}</span>` : "0"}</td><td>${money(v.s)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  const q = rBus.trim().toLowerCase();
+  const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
+  return cab + kp + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
+      <div class="fh"><span class="pr">${esc(x.descripcion)}</span><b class="tt">${money(signo(x.f) * num(x.subtotal))}</b></div>
+      <div class="meta"><span>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })} × ${money(num(x.precio_unitario))}</span><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${esc(x.f.numero)}</span><span>${fmtF(x.f.fecha_emision)}</span>${x.f.asignada_por === "asumida_por_carpeta" ? `<span class="chip rojo">Obra asumida</span>` : ""}</div>
+      ${x.rubro_nota ? `<div class="meta"><span class="${porRevisar(x) ? "rojo" : ""}">${esc(x.rubro_nota)}</span></div>` : ""}
+      <label class="fld"><span>Rubro</span><select data-rubro="${esc(x.id)}">${opcionesRubro(rObra, x.rubro_id)}</select></label>
+      ${porRevisar(x) && x.rubro_id ? `<div><button class="btn sm" type="button" data-okrubro="${esc(x.id)}">Está bien así</button></div>` : ""}</article>`).join("") || `<div class="empty"><b>${rVer === "revisar" ? "Nada por revisar." : "Sin materiales con ese filtro."}</b></div>`}</div>
+    ${lista.length > 200 ? `<span class="code">Se muestran 200 de ${lista.length}: usa el buscador para acotar.</span>` : ""}`;
+}
+async function guardarRubro(id, rubroId) {
+  const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(id)); if (!x) return;
+  const patch = { rubro_id: rubroId || null, rubro_confianza: rubroId ? "alta" : "sin_rubro", rubro_nota: "Revisado por " + ((perfil && perfil.nombre) || user.email) };
+  const { error } = await sb.from("facturas_proveedor_detalle").update(patch).eq("id", x.id);
+  if (error) { toast("No se pudo guardar: " + error.message); return render(); }
+  Object.assign(x, patch); toast(rubroId ? "Rubro guardado" : "Quedó sin rubro"); render();
 }
 
 /* ---------- acciones ---------- */
@@ -183,7 +250,7 @@ async function crearGasto(base, f, sub) {
 async function actualizarFactura(f, patch) {
   const { data, error } = await sb.from("facturas_proveedor").update(patch).eq("clave_acceso", f.clave_acceso).select().single();
   if (error) { toast("No se pudo guardar: " + error.message); return; }
-  Object.assign(f, data || patch); delete sel[f.clave_acceso]; render();
+  Object.assign(f, data || patch); delete sel[f.clave_acceso]; rLineas = {}; render();
 }
 async function desasignar(clave) {
   const f = facts.find((x) => x.clave_acceso === clave);
@@ -202,11 +269,15 @@ async function abrirArchivo(ruta) {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "fBus") { fBus = t.value; const p = t.selectionStart; render(); const b = $("#fBus"); b.focus(); b.setSelectionRange(p, p); }
+  if (t.id === "rBus") { rBus = t.value; const p = t.selectionStart; render(); const b = $("#rBus"); b.focus(); b.setSelectionRange(p, p); }
 });
 document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "fMes") { fMes = t.value; render(); return; }
   if (t.id === "fObra") { fObra = t.value; render(); return; }
+  if (t.id === "rObra") { rObra = t.value; rError = ""; render(); return; }
+  if (t.id === "rVer") { rVer = t.value; render(); return; }
+  if (t.dataset.rubro) { guardarRubro(t.dataset.rubro, t.value); return; }
   if (t.dataset.sobra) { sel[t.dataset.sobra].obra = t.value; return; }
   if (t.dataset.scat) { sel[t.dataset.scat].cat = t.value; return; }
   if (t.dataset.soc) { sel[t.dataset.soc].oc = t.value; render(); return; }
@@ -215,6 +286,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.tab) { tab = b.dataset.tab; abierto = null; render(); return; }
   if (b.dataset.ver) return verDetalle(b.dataset.ver);
+  if (b.dataset.okrubro) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.okrubro); if (x) await guardarRubro(x.id, x.rubro_id); return; }
   if (b.dataset.arch) return abrirArchivo(b.dataset.arch);
   if (b.dataset.asignar) { b.disabled = true; try { await asignar(b.dataset.asignar); } finally { b.disabled = false; } return; }
   if (b.dataset.noobra) { const f = facts.find((x) => x.clave_acceso === b.dataset.noobra); await actualizarFactura(f, { categoria: "oficina", asignada_por: (perfil && perfil.nombre) || user.email, asignada_en: new Date().toISOString() }); toast("Marcada como gasto de oficina (no entra a ninguna obra)"); return; }

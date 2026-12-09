@@ -40,3 +40,13 @@
 .mini{display:flex;flex-direction:column;gap:4px;font-size:.86rem}
 .mini>div{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:4px}
 .alertbar.mal{border-color:var(--bad);background:var(--bad-bg)}
+
+/* Materiales por rubro */
+.segtabs.cinco{grid-template-columns:repeat(5,1fr)}
+.segtabs.cinco button{font-size:.78rem;padding:10px 2px;min-width:0;overflow-wrap:anywhere}
+.rojo{color:var(--bad)}
+.pill.rojo,.chip.rojo{background:var(--bad-bg);color:var(--bad);border-color:transparent}
+.fac.mat.revisar{border-color:var(--bad);border-left-width:4px}
+.fac.mat .fh .pr{font-size:.92rem}
+.fac.mat .fh .tt{font-size:1.05rem}
+.fac.mat select{max-width:100%}
