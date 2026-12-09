@@ -68,3 +68,7 @@
 .tblw.xl td.ds small{display:block;color:var(--muted);font-size:.7rem}
 .thb.nom{color:var(--muted);text-decoration:underline;font-size:.7rem;text-transform:none;letter-spacing:0}
 .nombox{display:flex;flex-direction:column;gap:8px;border:1px dashed var(--line);border-radius:var(--rs);padding:10px;background:var(--bg)}
+
+.tblw.xl td input.uin{width:86px;font-size:.78rem;padding:4px 6px}
+.tblw.xl td input.uin.falta{border-color:var(--bad)}
+.tblw.xl table{min-width:1080px}
