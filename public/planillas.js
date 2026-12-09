@@ -26,6 +26,7 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 let sb = null, user = null, perfil = null;
 let obras = [], obraId = "", rubros = [], planillas = [];
 let view = "lista", draft = null, dirty = false, filtro = "", soloConCant = false, confirm = null, importTxt = "", importPrev = null, nuevoRubro = null, edRub = false;
+let vinc = [], vForm = null, vOpc = null;   // vínculos de cantidad: rubro ↔ armado / subcontrato / medición
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 
@@ -75,7 +76,7 @@ async function fetchAll(build) {
 }
 let sinTablas = false;
 async function cargarObra() {
-  rubros = []; planillas = []; sinTablas = false;
+  rubros = []; planillas = []; sinTablas = false; vinc = []; vForm = null; vOpc = null;
   if (obraId) {
     try {
       const [rs, ps] = await Promise.all([
@@ -84,6 +85,7 @@ async function cargarObra() {
       ]);
       if (ps.error) throw ps.error;
       rubros = rs; planillas = ps.data || [];
+      const vs = await sb.from("rubro_vinculos_calc").select("*").eq("obra_id", obraId).order("creado"); vinc = vs.error ? [] : vs.data || [];
     } catch (e) { sinTablas = true; }
   }
   render();
@@ -135,7 +137,7 @@ function renderPresupuesto(m) {
     if ((r.capitulo || "") !== cap) { cap = r.capitulo || ""; if (cap) h += `<div class="capt">${esc(cap)}</div>`; }
     return h + `<div class="rub${r.adicional ? " adic" : ""}"><span class="cod">${esc(r.codigo || "")}</span><span class="ds">${esc(r.descripcion)}${r.adicional ? ' <span class="pill ex">Adicional</span>' : ""}</span>
       <span class="nm">${qty(num(r.cantidad))} ${esc(r.unidad || "")} × ${money(num(r.precio))}</span><span class="nm b">${money(num(r.cantidad) * num(r.precio))}</span>
-      ${esAdmin() && !usados.has(r.id) ? `<button class="x" type="button" data-delrub="${esc(r.id)}" aria-label="Quitar rubro">×</button>` : "<span></span>"}</div>`;
+      ${esAdmin() && !usados.has(r.id) ? `<button class="x" type="button" data-delrub="${esc(r.id)}" aria-label="Quitar rubro">×</button>` : "<span></span>"}</div>` + vincHtml(r);
   }).join("");
   const nr = nuevoRubro;
   m.innerHTML = `
@@ -183,6 +185,7 @@ function renderEditor(m) {
         <div><small>Acumulado</small><span id="ac_${esc(r.id)}">${qty(l.acu)} · ${pct(av)}</span></div>
         <div><small>Valor período</small><span id="vp_${esc(r.id)}" class="b">${money(l.vPer)}</span></div>
       </div>
+      ${vincLinea(l, bloqueada)}
       ${l.excede ? `<span class="warnline">El acumulado supera la cantidad contratada. Registra el excedente como obra adicional.</span>` : ""}
     </div>`;
   }).join("");
@@ -463,6 +466,120 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+
+
+/* ---------- vínculos de cantidad: rubro ↔ control de armado / subcontrato / planos ---------- */
+const FUENTES = { armado: "Control de armado", subcontrato: "Subcontrato", medicion: "Planos o medición" };
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const vincDe = (rid) => vinc.filter((v) => v.rubro_id === rid);
+function vincSum(r) {
+  const vs = vincDe(r.id); if (!vs.length) return null;
+  const base = vs.reduce((t, v) => t + num(v.base), 0), ejec = vs.reduce((t, v) => t + num(v.ejecutado), 0), modo = vs[0].modo;
+  const p = base > 0 ? ejec / base * 100 : 0;
+  return { vs, base, ejec, modo, p, sug: modo === "directa" ? ejec : base > 0 ? ejec / base * num(r.cantidad) : 0 };
+}
+function vincHtml(r) {
+  const s = vincSum(r), ad = esAdmin(), f = vForm && vForm.rubro_id === r.id ? vForm : null;
+  if (!s && !ad) return "";
+  const dif = s && Math.abs(s.base - num(r.cantidad)) > 0.005;
+  return `<div class="vinc">${s ? s.vs.map((v) => `<span class="vchip"><b>${esc(FUENTES[v.fuente])}</b> ${esc(v.etiqueta || "")} · base ${qty(num(v.base))} · ejecutado ${qty(num(v.ejecutado))}${ad ? ` <button class="x" type="button" data-delv="${esc(v.id)}" aria-label="Quitar vínculo">×</button>` : ""}</span>`).join("") +
+      `<span class="code">Avance ${pct(s.p)} · ${s.modo === "directa" ? "se planilla la cantidad ejecutada" : "se planilla el % sobre la cantidad del presupuesto"}${dif ? ` · base vinculada ${qty(s.base)} frente a ${qty(num(r.cantidad))} del presupuesto` : ""}</span>` : ""}
+    ${ad && !f ? `<span class="vbtns"><button class="btn sm ghost" type="button" data-vinc="${esc(r.id)}">+ Vincular cantidad</button>${dif ? `<button class="btn sm ghost" type="button" data-usarbase="${esc(r.id)}">Usar ${qty(s.base)} como cantidad del presupuesto</button>` : ""}</span>` : ""}
+    ${f ? vincForm(f) : ""}</div>`;
+}
+function armadoFiltrado(f) { return ((vOpc && vOpc.armado) || []).filter((i) => (!f.grupo || i.grupo === f.grupo) && (!f.tipo || i.tipo === f.tipo) && (!f.nivel || i.nivel === f.nivel) && (!f.diametro || String(i.diametro) === String(f.diametro))); }
+function vincForm(f) {
+  const sel = (k, lab, ops) => `<label class="fld"><span>${lab}</span><select data-vf="${k}">${ops.map(([v, t]) => `<option value="${esc(v)}"${String(f[k] || "") === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  const txt = (k, lab, extra) => `<label class="fld"><span>${lab}</span><input type="text" data-vf="${k}" value="${esc(f[k] ?? "")}"${extra || ""}></label>`;
+  const nat = (a, b) => String(a).localeCompare(String(b), "es", { numeric: true });
+  let cuerpo = "";
+  if (!vOpc) cuerpo = `<span class="code">Cargando…</span>`;
+  else if (f.fuente === "armado") {
+    const A = vOpc.armado, dist = (k, l) => [...new Set(l.map((i) => i[k]).filter((v) => v != null && v !== ""))].sort(nat).map((v) => [v, k === "diametro" ? "Ø " + v + " mm" : v]);
+    const l = armadoFiltrado(f), kgs = l.reduce((t, i) => t + num(i.piezas) * num(i.longitud) * num(i.kg_m), 0);
+    cuerpo = !A.length ? `<span class="code">Esta obra aún no tiene hierro figurado cargado en Control de armado.</span>` :
+      `<div class="grid3">${sel("grupo", "Grupo", [["", "Todos"]].concat(dist("grupo", A)))}${sel("tipo", "Elemento", [["", "Todos"]].concat(dist("tipo", A.filter((i) => !f.grupo || i.grupo === f.grupo))))}
+       ${sel("nivel", "Nivel", [["", "Todos"]].concat(dist("nivel", A)))}${sel("diametro", "Diámetro", [["", "Todos"]].concat(dist("diametro", A)))}</div>
+       <span class="code">Base: <b>${qty(kgs)} kg</b> en ${l.length} marcas del hierro figurado.</span>`;
+  } else if (f.fuente === "subcontrato") {
+    const S = vOpc.subs, sc = S.find((x) => x.id === f.subcontrato_id);
+    cuerpo = !S.length ? `<span class="code">Esta obra aún no tiene subcontratos.</span>` :
+      `<div class="grid3">${sel("subcontrato_id", "Subcontrato", [["", "Elegir…"]].concat(S.map((x) => [x.id, "N.° " + x.numero + " · " + x.contratista])))}
+       ${sc ? sel("item_id", "Rubro del subcontrato", [["", "Elegir…"]].concat((sc.items || []).map((it) => [it.id, (it.codigo ? it.codigo + " · " : "") + it.descripcion + " (" + qty(num(it.cantidad)) + " " + (it.unidad || "") + ")"]))) : ""}</div>
+       <span class="code">La base es la cantidad contratada y el avance sale de las planillas aprobadas o pagadas del subcontrato.</span>`;
+  } else {
+    cuerpo = `<div class="grid3">${txt("etiqueta", "Referencia (plano, lámina, medición)", ' placeholder="Plano E-05 rev. B"')}${txt("cantidad", "Cantidad medida", ' inputmode="decimal"')}${txt("ejecutado", "Ejecutado a la fecha", ' inputmode="decimal"')}</div>`;
+  }
+  return `<div class="pastebox vform">
+    <div class="grid3">${sel("fuente", "De dónde sale la cantidad", Object.entries(FUENTES))}${sel("modo", "Cómo se planilla el avance", [["proporcional", "En % sobre la cantidad del presupuesto"], ["directa", "Cantidad ejecutada tal cual (misma unidad)"]])}</div>
+    ${cuerpo}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm primary" type="button" data-act="vincOk">Guardar vínculo</button><button class="btn sm ghost" type="button" data-act="vincNo">Cancelar</button></div></div>`;
+}
+async function vincAbrir(rid) {
+  const previo = vincDe(rid)[0];
+  vForm = { rubro_id: rid, fuente: "armado", modo: previo ? previo.modo : "proporcional" }; view = "presupuesto"; render();
+  if (vOpc) return;
+  try {
+    const [a, s] = await Promise.all([
+      fetchAll(() => sb.from("armado_items").select("grupo,tipo,nivel,diametro,piezas,longitud,kg_m").eq("obra_id", obraId).order("id")).catch(() => []),
+      sb.from("subcontratos").select("id,numero,contratista,items").eq("obra_id", obraId).order("numero")
+    ]);
+    vOpc = { armado: a, subs: s.error ? [] : s.data || [] };
+  } catch (e) { vOpc = { armado: [], subs: [] }; }
+  render();
+}
+async function vincGuardar() {
+  const f = vForm; if (!f) return;
+  const row = { obra_id: obraId, rubro_id: f.rubro_id, fuente: f.fuente, modo: f.modo, filtro: {}, etiqueta: null, cantidad: null, ejecutado: null };
+  if (f.fuente === "armado") {
+    if (!armadoFiltrado(f).length) return toast("Ese filtro no tiene hierro figurado.");
+    for (const k of ["grupo", "tipo", "nivel", "diametro"]) if (f[k]) row.filtro[k] = String(f[k]);
+    row.etiqueta = [f.grupo, f.tipo, f.nivel, f.diametro ? "Ø" + f.diametro : ""].filter(Boolean).join(" · ") || "Todo el acero";
+  } else if (f.fuente === "subcontrato") {
+    const sc = ((vOpc && vOpc.subs) || []).find((x) => x.id === f.subcontrato_id), it = sc && (sc.items || []).find((x) => x.id === f.item_id);
+    if (!it) return toast("Elige el subcontrato y su rubro.");
+    row.filtro = { subcontrato_id: sc.id, item_id: it.id }; row.etiqueta = "N.° " + sc.numero + " " + sc.contratista + " · " + it.descripcion;
+  } else {
+    if (!num(f.cantidad)) return toast("Escribe la cantidad medida.");
+    row.etiqueta = (f.etiqueta || "").trim() || "Medición propia"; row.cantidad = num(f.cantidad); row.ejecutado = num(f.ejecutado);
+  }
+  const { error } = await sb.from("rubro_vinculos").insert(row);
+  if (error) return toast("No se pudo guardar: " + error.message);
+  // un solo modo por rubro: el último elegido manda
+  await sb.from("rubro_vinculos").update({ modo: f.modo }).eq("rubro_id", f.rubro_id);
+  toast("Cantidad vinculada"); await cargarObra(); view = "presupuesto"; render();
+}
+function vincLinea(l, bloqueada) {
+  const s = vincSum(l.r); if (!s) return "";
+  const falta = Math.max(0, r4(s.sug - l.ant));
+  return `<div class="vline"><span>Según ${esc([...new Set(s.vs.map((v) => FUENTES[v.fuente].toLowerCase()))].join(" y "))}: ${qty(s.ejec)} de ${qty(s.base)} (${pct(s.p)}) → acumulado ${qty(s.sug)} ${esc(l.r.unidad || "")}</span>
+    ${bloqueada ? "" : `<button class="btn sm" type="button" data-tomar="${esc(l.r.id)}">Tomar ${qty(falta)}</button>`}</div>`;
+}
+document.addEventListener("input", (e) => { const t = e.target; if (vForm && t.dataset && t.dataset.vf && t.tagName === "INPUT") vForm[t.dataset.vf] = t.value; });
+document.addEventListener("change", (e) => {
+  const t = e.target; if (!vForm || !t.dataset || !t.dataset.vf || t.tagName !== "SELECT") return;
+  vForm[t.dataset.vf] = t.value; if (t.dataset.vf === "grupo") vForm.tipo = ""; if (t.dataset.vf === "subcontrato_id") vForm.item_id = ""; render();
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.vinc) return vincAbrir(b.dataset.vinc);
+  if (b.dataset.act === "vincNo") { vForm = null; render(); return; }
+  if (b.dataset.act === "vincOk") return vincGuardar();
+  if (b.dataset.delv) {
+    const { error } = await sb.from("rubro_vinculos").delete().eq("id", b.dataset.delv);
+    if (error) return toast("No se pudo quitar el vínculo."); await cargarObra(); view = "presupuesto"; render(); return;
+  }
+  if (b.dataset.usarbase) {
+    const r = rubros.find((x) => x.id === b.dataset.usarbase), s = r && vincSum(r); if (!s) return;
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Cambiar la cantidad del presupuesto? Toca otra vez"; return; }
+    const { error } = await sb.from("rubros").update({ cantidad: r4(s.base) }).eq("id", r.id);
+    if (error) return toast("No se pudo cambiar: " + error.message); toast("Cantidad del presupuesto actualizada"); await cargarObra(); view = "presupuesto"; render(); return;
+  }
+  if (b.dataset.tomar && draft) {
+    const r = rubros.find((x) => x.id === b.dataset.tomar), l = r && calcular(draft).lineas.find((x) => x.r.id === r.id), s = r && vincSum(r); if (!l || !s) return;
+    draft.cantidades = draft.cantidades || {}; draft.cantidades[r.id] = String(Math.max(0, r4(s.sug - l.ant))); render(); setDirty(true);
+  }
+});
 
 /* ---------- presupuesto: edición tipo Excel ---------- */
 function tablaRubros() {

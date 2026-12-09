@@ -54,3 +54,12 @@
 .tblx input.c3{min-width:320px}.tblx input.c2{min-width:150px}.tblx input.n{text-align:right;min-width:90px}
 .tblx input:focus{outline:2px solid var(--navy);outline-offset:-2px;background:var(--field)}
 .tblx input.ok{background:var(--ok-bg)}
+
+/* Vínculos de cantidad del rubro */
+.vinc{display:flex;flex-direction:column;gap:6px;padding:0 0 8px;border-bottom:1px solid var(--line);font-size:.8rem}
+.vinc:empty{display:none}
+.vchip{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--field);border:1px solid var(--line);border-radius:var(--rs);padding:4px 8px}
+.vbtns{display:flex;gap:6px;flex-wrap:wrap}
+.vform{display:flex;flex-direction:column;gap:8px}
+.vline{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.78rem;color:var(--muted);border-top:1px dashed var(--line);padding-top:6px}
+.pastebox{display:flex;flex-direction:column;gap:8px;border:1px dashed var(--line);border-radius:var(--rs);padding:10px;background:var(--bg)}
