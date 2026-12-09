@@ -207,3 +207,4 @@ create policy material_equivalencias_ver on public.material_equivalencias for se
 drop policy if exists material_equivalencias_admin on public.material_equivalencias;
 create policy material_equivalencias_admin on public.material_equivalencias for all to authenticated
   using (public.es_admin()) with check (public.es_admin());
+alter table public.facturas_proveedor_detalle add column if not exists unidad text;

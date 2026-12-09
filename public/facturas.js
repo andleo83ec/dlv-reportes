@@ -180,7 +180,7 @@ async function cargarRubros(obra) {
     rRubros[obra] = rbReal.length ? rbReal : rbAll;   // con presupuesto real, los materiales se controlan contra él
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
     for (let i = 0; i < claves.length; i += 40) {
-      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,material,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,material,unidad,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
       if (error) throw error;
       lin.push(...(data || []));
     }
@@ -256,9 +256,10 @@ function htmlTabla(lin) {
       <button class="btn sm primary" type="button" id="rBtnAsig" data-act="rasignar"${rSel.size ? "" : " disabled"}>Asignar a los seleccionados</button></div>
     ${rNom ? htmlNombrar() : ""}
     <div class="totline"><span>${lista.length} materiales</span><b>${money(tot)}</b><span>sin IVA</span></div>
-    <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("mat", "Material")}${th("cant", "Cant.")}<th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
+    <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("mat", "Material")}${th("cant", "Cant.")}<th>Unidad</th><th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
     <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}"><td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td><td>${fmtF(x.f.fecha_emision)}</td><td title="${esc(x.f.numero)}">${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td>
-      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${esc(x.descripcion)}</small>` : esc(x.descripcion)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.material ? "cambiar nombre" : "nombrar"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="8">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${esc(x.descripcion)}</small>` : esc(x.descripcion)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.material ? "cambiar nombre" : "nombrar"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="9">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+    <datalist id="uniLista">${["u", "kg", "m", "m2", "m3", "saco", "gal", "l", "varilla 12 m", "rollo", "caja", "día", "mes", "viaje", "global"].map((u) => `<option value="${u}">`).join("")}</datalist>
     ${lista.length > 400 ? `<span class="code">Se muestran 400 de ${lista.length}: usa el buscador o «Solo por revisar» para acotar. La asignación a iguales sí alcanza a todos.</span>` : ""}`;
 }
 
@@ -281,6 +282,14 @@ async function guardarNombre() {
   rNom = null; toast(r.error ? "Guardado, pero no se pudo aplicar: " + r.error.message : "Nombre aplicado en " + (r.data || 0) + " facturas");
   rLineas = {}; render();
 }
+// Unidad en que factura el proveedor: se guarda para todas las líneas con la misma descripción
+async function guardarUnidad(t) {
+  const x = (rLineas[rObra] || []).find((l) => String(l.id) === t.dataset.uni), u = t.value.trim().toLowerCase() || null; if (!x || (x.unidad || null) === u) return;
+  const { error } = await sb.from("facturas_proveedor_detalle").update({ unidad: u }).eq("descripcion", x.descripcion);
+  if (error) { t.value = x.unidad || ""; return toast("No se pudo guardar: " + error.message); }
+  let n = 0; Object.values(rLineas).forEach((l) => l.forEach((y) => { if (y.descripcion === x.descripcion) { y.unidad = u; n++; } }));
+  toast("Unidad guardada" + (n > 1 ? " en " + n + " líneas iguales" : "")); renderKeep();
+}
 async function guardarRubros(ids, rubroId) {
   const lin = rLineas[rObra] || [], patch = { rubro_id: rubroId || null, rubro_confianza: rubroId ? "alta" : "sin_rubro", rubro_nota: "Revisado por " + ((perfil && perfil.nombre) || user.email) };
   for (let i = 0; i < ids.length; i += 200) {
@@ -292,8 +301,8 @@ async function guardarRubros(ids, rubroId) {
 }
 function descargarCsv() {
   const lin = filasTabla(rLineas[rObra] || []), rs = rRubros[rObra] || [], c = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"', n = (v) => String(num(v)).replace(".", ",");
-  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota"].map(c).join(";")]
-    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota)].join(";"); }));
+  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "Unidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota"].map(c).join(";")]
+    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), c(x.unidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota)].join(";"); }));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "Materiales por rubro - " + obraNom(rObra) + ".csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
@@ -368,6 +377,7 @@ document.addEventListener("change", (e) => {
   if (t.id === "fObra") { fObra = t.value; render(); return; }
   if (t.id === "fDesde" || t.id === "fHasta") { if (t.id === "fDesde") fDesde = t.value; else fHasta = t.value; if (t.value) fMes = ""; rSel = new Set(); render(); return; }
   if (t.id === "rObra") { rObra = t.value; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
+  if (t.dataset.uni) return guardarUnidad(t);
   if (t.id === "nProv" && rNom) { rNom.soloProv = t.checked; return; }
   if (t.id === "rSolo") { rSolo = t.checked; renderKeep(); return; }
   if (t.id === "rIgual") { rIgual = t.checked; return; }
