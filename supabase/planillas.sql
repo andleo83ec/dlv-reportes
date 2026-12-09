@@ -90,3 +90,11 @@ create policy rubro_vinculos_admin on public.rubro_vinculos for all to authentic
   using (public.es_admin()) with check (public.es_admin());
 -- La vista rubro_vinculos_calc (base y ejecutado por vínculo) depende de armado.sql y subcontratos.sql:
 -- está en la migración «rubro_vinculos» del proyecto.
+
+-- Dos presupuestos por obra: inicial (contractual, bloqueado al crear el real) y real (de control).
+-- El disparador rubros_bloqueo y la función presupuesto_real_crear están en la migración «presupuesto_real».
+alter table public.rubros add column if not exists tipo text not null default 'contractual' check (tipo in ('contractual','real'));
+alter table public.rubros add column if not exists origen_id uuid references public.rubros(id) on delete set null;
+alter table public.rubros add column if not exists ejecutado numeric;
+create index if not exists rubros_obra_tipo on public.rubros(obra_id, tipo);
+create index if not exists rubros_origen on public.rubros(origen_id);

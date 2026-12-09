@@ -35,7 +35,7 @@ async function cargar() {
     q(() => sb.from("obras").select("*").eq("activa", true).order("nombre")),
     fetchAll(() => sb.from("reportes").select("obra_id,numero,fecha,datos").gte("fecha", desde).order("fecha")),
     q(() => sb.from("planillas").select("obra_id,numero,fecha,estado,totales").order("numero")),
-    fetchAll(() => sb.from("rubros").select("obra_id,cantidad,precio,adicional")),
+    fetchAll(() => sb.from("rubros").select("obra_id,cantidad,precio,adicional").neq("tipo", "real")),
     q(() => sb.from("subcontratos").select("id,obra_id,contratista,monto,estado")),
     q(() => sb.from("subcontrato_planillas").select("obra_id,subcontrato_id,estado,totales")),
     q(() => sb.from("garantias").select("*").eq("estado", "vigente")),

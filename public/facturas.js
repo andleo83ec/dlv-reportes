@@ -174,9 +174,10 @@ async function cargarRubros(obra) {
   if (!obra) return;
   rCargando = true; rError = ""; render();
   try {
-    const rb = await sb.from("rubros").select("id,codigo,descripcion,capitulo,orden").eq("obra_id", obra).order("orden");
+    const rb = await sb.from("rubros").select("id,codigo,descripcion,capitulo,orden,tipo").eq("obra_id", obra).order("orden");
     if (rb.error) throw rb.error;
-    rRubros[obra] = rb.data || [];
+    const rbAll = rb.data || [], rbReal = rbAll.filter((r) => r.tipo === "real");
+    rRubros[obra] = rbReal.length ? rbReal : rbAll;   // con presupuesto real, los materiales se controlan contra él
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
     for (let i = 0; i < claves.length; i += 40) {
       const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,material,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");

@@ -63,3 +63,12 @@
 .vform{display:flex;flex-direction:column;gap:8px}
 .vline{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.78rem;color:var(--muted);border-top:1px dashed var(--line);padding-top:6px}
 .pastebox{display:flex;flex-direction:column;gap:8px;border:1px dashed var(--line);border-radius:var(--rs);padding:10px;background:var(--bg)}
+
+/* Presupuesto inicial / real */
+.ptabs{display:flex;gap:6px;flex-wrap:wrap}
+.ptabs .btn.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tblx td.ro{padding:4px 8px;text-align:right;white-space:nowrap;color:var(--muted)}
+.tblx td select{border:0;background:transparent;color:inherit;font:inherit;padding:6px 8px;max-width:240px}
+.tblx td.ac{white-space:nowrap;padding:0 4px}
+.tblx td.ac button{border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;padding:6px}
+.tblx tr.sinpar td{background:var(--field)}
