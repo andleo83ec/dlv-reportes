@@ -25,7 +25,7 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 
 let sb = null, user = null, perfil = null;
 let obras = [], obraId = "", rubros = [], planillas = [];
-let view = "lista", draft = null, dirty = false, filtro = "", soloConCant = false, confirm = null, importTxt = "", importPrev = null, nuevoRubro = null;
+let view = "lista", draft = null, dirty = false, filtro = "", soloConCant = false, confirm = null, importTxt = "", importPrev = null, nuevoRubro = null, edRub = false;
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 
@@ -160,7 +160,7 @@ function renderPresupuesto(m) {
     <label class="chk" for="nrAdic"><input type="checkbox" id="nrAdic" data-nrc="adicional"${!nr || nr.adicional ? " checked" : ""}>Obra adicional (fuera del contrato)</label>
     <div><button class="btn primary" type="button" data-act="agregarRubro">Agregar rubro</button></div>
   </div></details>` : ""}
-  <div class="rubros">${filas || `<div class="empty"><span>Sin rubros todavía.</span></div>`}</div>`;
+  ${esAdmin() && rubros.length ? `<div><button class="btn sm" type="button" data-act="edrub">${edRub ? "Terminar edición" : "Editar como tabla (tipo Excel)"}</button></div>` : ""}${edRub && esAdmin() ? tablaRubros() : ""}<div class="rubros"${edRub && esAdmin() ? " hidden" : ""}>${filas || `<div class="empty"><span>Sin rubros todavía.</span></div>`}</div>`;
 }
 function renderEditor(m) {
   const d = draft, cfg = d.config, bloqueada = d.estado !== "borrador";
@@ -462,6 +462,28 @@ document.addEventListener("click", async (e) => {
     b.dataset.sure = ""; b.textContent = "← Planillas"; draft = null; dirty = false; view = "lista"; render(); window.scrollTo(0, 0);
   }
 });
+
+
+/* ---------- presupuesto: edición tipo Excel ---------- */
+function tablaRubros() {
+  const inp = (r, f, cls, extra) => `<input class="${cls || ""}" data-er="${esc(r.id)}" data-f="${f}" value="${esc(r[f] ?? "")}"${extra || ""}>`;
+  return `<span class="code">Toca una celda, escribe y pasa a la siguiente: cada cambio se guarda solo. El total del presupuesto se actualiza al terminar la edición.</span>
+  <div class="tblx"><table><thead><tr><th>Código</th><th>Capítulo</th><th>Descripción</th><th>Unidad</th><th>Cantidad</th><th>P. unitario</th><th>Total</th></tr></thead>
+  <tbody>${rubros.map((r) => `<tr><td>${inp(r, "codigo", "c1")}</td><td>${inp(r, "capitulo", "c2")}</td><td>${inp(r, "descripcion", "c3")}</td><td>${inp(r, "unidad", "c1")}</td>
+    <td>${inp(r, "cantidad", "n", ' inputmode="decimal"')}</td><td>${inp(r, "precio", "n", ' inputmode="decimal"')}</td><td class="tot">${money(num(r.cantidad) * num(r.precio))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+async function guardarCelda(t) {
+  const r = rubros.find((x) => String(x.id) === t.dataset.er), f = t.dataset.f; if (!r) return;
+  const esNum = f === "cantidad" || f === "precio", v = esNum ? num(t.value) : t.value.trim();
+  if (f === "descripcion" && !v) { t.value = r.descripcion; return toast("La descripción no puede quedar vacía."); }
+  if (String(r[f] ?? "") === String(v)) return;
+  const { error } = await sb.from("rubros").update({ [f]: v }).eq("id", r.id);
+  if (error) { t.value = r[f] ?? ""; return toast("No se pudo guardar: " + error.message); }
+  r[f] = v; t.classList.add("ok"); setTimeout(() => t.classList.remove("ok"), 900);
+  const tot = t.closest("tr").querySelector(".tot"); if (tot) tot.textContent = money(num(r.cantidad) * num(r.precio));
+}
+document.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.er) guardarCelda(e.target); });
+document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.act === "edrub") { edRub = !edRub; view = "presupuesto"; render(); } });
 
 /* ---------- arranque ---------- */
 (async () => {
