@@ -221,10 +221,12 @@ function htmlRubros() {
   if (rVer === "precios") return cab + htmlPrecios();
   const q = rBus.trim().toLowerCase();
   const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
-  return cab + kp + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
-      <div class="fh"><span class="pr">${esc(x.descripcion)}</span><b class="tt">${money(signo(x.f) * num(x.subtotal))}</b></div>
+  if (!cat && lin.some((x) => x.recurso)) setTimeout(cargarCatalogo, 0);
+  return cab + kp + (rNom ? htmlNombrar() : "") + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
+      <div class="fh"><span class="pr">${x.material ? esc(x.material) + " · " : ""}${esc(x.descripcion)}</span><b class="tt">${money(signo(x.f) * num(x.subtotal))}</b></div>
       <div class="meta"><span>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })} × ${money(num(x.precio_unitario))}</span><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${esc(x.f.numero)}</span><span>${fmtF(x.f.fecha_emision)}</span>${x.f.asignada_por === "asumida_por_carpeta" ? `<span class="chip rojo">Obra asumida</span>` : ""}</div>
       ${x.rubro_nota ? `<div class="meta"><span class="${porRevisar(x) ? "rojo" : ""}">${esc(x.rubro_nota)}</span></div>` : ""}
+      ${esAdmin() ? `<div class="meta">${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span>` : `<span class="rojo">Sin material del catálogo</span>`}${avisoUnidad(x)}<button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button></div>` : ""}
       <label class="fld"><span>Rubro</span>${selRubro(x)}</label>
       ${porRevisar(x) && x.rubro_id ? `<div><button class="btn sm" type="button" data-okrubro="${esc(x.id)}">Está bien así</button></div>` : ""}</article>`).join("") || `<div class="empty"><b>${rVer === "revisar" ? "Nada por revisar." : "Sin materiales con ese filtro."}</b></div>`}</div>
     ${lista.length > 200 ? `<span class="code">Se muestran 200 de ${lista.length}: usa el buscador para acotar.</span>` : ""}`;
@@ -283,7 +285,7 @@ async function cargarCatalogo() {
     cat = { grupos, rec: rc.data.map((r) => ({ ...r, ruta: G[r.grupo] || "", k: sinTilde(r.codigo + " " + r.descripcion) })) };
     cat.por = Object.fromEntries(cat.rec.map((r) => [r.codigo, r]));
   } catch (e) { catFallo = true; toast("No se pudo cargar el catálogo: " + (e.message || e)); }
-  catCargando = false; if (rNom || rVer === "precios" || rVer === "tabla") renderKeep();
+  catCargando = false; if (rNom || rVer !== "resumen") renderKeep();
 }
 function avisoUnidad(x) {
   if (!x.recurso || !cat || !x.unidad) return "";
@@ -291,18 +293,21 @@ function avisoUnidad(x) {
   return `<span class="uav" title="La factura viene en ${esc(x.unidad)} y el catálogo en ${esc(r.unidad)}: falta el factor de conversión">unidad distinta</span>`;
 }
 function htmlResultados() {
-  if (!cat) return `<div class="vac">Cargando catálogo…</div>`;
-  const ps = sinTilde(rNom.q).split(/\s+/).filter(Boolean);
-  if (!ps.length) return `<div class="vac">Escribe para buscar entre ${cat.rec.length} materiales.</div>`;
-  const res = cat.rec.filter((r) => ps.every((p) => r.k.includes(p))).slice(0, 40);
-  return res.map((r) => `<button type="button" data-crec="${esc(r.codigo)}" class="${rNom.recurso === r.codigo ? "on" : ""}">${esc(r.descripcion)} <span class="ccod">${esc(r.unidad || "")}${num(r.precio_ref) ? " · ref. " + money(num(r.precio_ref)) : ""}</span><small>${esc(r.codigo)} · ${esc(r.ruta)}</small></button>`).join("")
-    || `<div class="vac">No hay materiales con «${esc(rNom.q)}». Prueba con menos palabras o crea uno nuevo.</div>`;
+  if (!cat) return `<div class="vac">${catFallo ? "No se pudo cargar el catálogo. Recarga la página." : "Cargando catálogo…"}</div>`;
+  const ps = [...new Set(sinTilde(rNom.q).split(/[^a-z0-9/.]+/).filter((p) => p.length > 1))], base = rNom.fGrupo ? cat.rec.filter((r) => r.grupo === rNom.fGrupo) : cat.rec;
+  // primero los que tienen todas las palabras; si no hay, los que más palabras comparten
+  let res = ps.length ? base.map((r) => ({ r, n: ps.filter((p) => r.k.includes(p)).length })).filter((m) => m.n).sort((x, y) => y.n - x.n).map((m) => m.r) : base;
+  const total = res.length; res = res.slice(0, 80);
+  const pie = total > res.length ? `<div class="vac">Se muestran ${res.length} de ${total}: escribe más o elige una categoría.</div>` : "";
+  return res.map((r) => `<button type="button" data-crec="${esc(r.codigo)}" class="${rNom.recurso === r.codigo ? "on" : ""}">${esc(r.descripcion)} <span class="ccod">${esc(r.unidad || "")}${num(r.precio_ref) ? " · ref. " + money(num(r.precio_ref)) : ""}</span><small>${esc(r.codigo)} · ${esc(r.ruta)}</small></button>`).join("") + pie
+    || `<div class="vac">No hay materiales con «${esc(rNom.q)}»${rNom.fGrupo ? " en esa categoría" : ""}. Prueba otra palabra o crea uno nuevo.</div>`;
 }
 function htmlNombrar() {
   const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)); if (!x) return "";
   const r = cat && rNom.recurso ? cat.por[rNom.recurso] : null, distinta = r && r.unidad && x.unidad && uniNorm(r.unidad) !== uniNorm(x.unidad);
   return `<div class="nombox"><span class="code">Proveedor: <b>${esc(x.f.razon_social || x.f.ruc_emisor)}</b> · en la factura dice «${esc(x.descripcion)}»${x.codigo ? ` (código ${esc(x.codigo)})` : ""}${x.unidad ? ` · unidad ${esc(x.unidad)}` : ""}</span>
-    <label class="fld"><span>Buscar en el catálogo</span><input id="nBus" type="search" placeholder="Código o descripción" value="${esc(rNom.q)}"></label>
+    <div class="filtros"><label class="fld"><span>Buscar en el catálogo</span><input id="nBus" type="search" placeholder="Código o descripción" value="${esc(rNom.q)}"></label>
+      <label class="fld"><span>Categoría</span><select id="nFGrupo"><option value="">Todas (${cat ? cat.rec.length : 0} materiales)</option>${(cat ? cat.grupos : []).map((g) => `<option value="${esc(g.codigo)}"${rNom.fGrupo === g.codigo ? " selected" : ""}>${esc(g.ruta)}</option>`).join("")}</select></label></div>
     <div class="cres" id="nRes">${htmlResultados()}</div>
     ${r ? `<span class="code">Elegido: <b>${esc(r.descripcion)}</b> · ${esc(r.codigo)} · ${esc(r.unidad || "sin unidad")} · ${esc(r.ruta)}</span>` : `<span class="code">Elige un material de la lista.</span>`}
     ${distinta ? `<label class="fld"><span>La factura viene en ${esc(x.unidad)} y el catálogo en ${esc(r.unidad)}: ¿cuántos ${esc(r.unidad)} tiene 1 ${esc(x.unidad)}?</span><input id="nFactor" type="number" inputmode="decimal" step="any" min="0" placeholder="Factor de conversión" value="${esc(rNom.factor)}"></label>` : ""}
@@ -449,6 +454,7 @@ document.addEventListener("change", (e) => {
   if (t.dataset.uni) return guardarUnidad(t);
   if (t.id === "nProv" && rNom) { rNom.soloProv = t.checked; return; }
   if (t.id === "nGrupo" && rNom) { rNom.nGrupo = t.value; return; }
+  if (t.id === "nFGrupo" && rNom) { rNom.fGrupo = t.value; const r = $("#nRes"); if (r) r.innerHTML = htmlResultados(); return; }
   if (t.id === "rSolo") { rSolo = t.checked; renderKeep(); return; }
   if (t.id === "rIgual") { rIgual = t.checked; return; }
   if (t.id === "rMasivo") { rMasivo = t.value; return; }
@@ -466,7 +472,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.ver) return verDetalle(b.dataset.ver);
   if (b.dataset.rord) { rOrd = { k: b.dataset.rord, d: rOrd.k === b.dataset.rord ? -rOrd.d : 1 }; renderKeep(); return; }
   if (b.dataset.act === "rcsv") return descargarCsv();
-  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; rNom = { id: x.id, texto: x.descripcion.trim(), q: x.descripcion.trim().split(/\s+/).slice(0, 2).join(" "), recurso: x.recurso || "", factor: x.factor || "", soloProv: true, nuevo: false, nGrupo: "", nDesc: x.descripcion.trim(), nUni: x.unidad || "" }; cargarCatalogo(); render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; rNom = { id: x.id, texto: x.descripcion.trim(), q: x.descripcion.trim().split(/\s+/).slice(0, 3).join(" "), fGrupo: "", recurso: x.recurso || "", factor: x.factor || "", soloProv: true, nuevo: false, nGrupo: "", nDesc: x.descripcion.trim(), nUni: x.unidad || "" }; cargarCatalogo(); render(); window.scrollTo(0, 0); return; }
   if (b.dataset.act === "nomNo") { rNom = null; renderKeep(); return; }
   if (b.dataset.act === "nomOk") return guardarAsignacion();
   if (b.dataset.act === "nomNuevo" && rNom) { rNom.nuevo = !rNom.nuevo; render(); return; }
