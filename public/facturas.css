@@ -72,3 +72,7 @@
 .tblw.xl td input.uin{width:86px;font-size:.78rem;padding:4px 6px}
 .tblw.xl td input.uin.falta{border-color:var(--bad)}
 .tblw.xl table{min-width:1080px}
+
+.tblw.xl td.nf{font-variant-numeric:tabular-nums;text-align:left}
+.tblw.xl table{min-width:1200px}
+.tblw.xl td:nth-child(4),.tblw.xl th:nth-child(4){text-align:left}
