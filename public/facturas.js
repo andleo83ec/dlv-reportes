@@ -23,7 +23,8 @@ const ORIG = { correo: "correo", listado_sri: "listado SRI", manual: "a mano" };
 
 let sb = null, user = null, perfil = null, obras = [], provs = [], facts = [], links = [], ocs = [], reglas = [], detalle = {}, sinTablas = false, estado = null;
 let fDesde = "", fHasta = "";
-let rNom = null;   // equivalencia en edición: { id, texto, material, soloProv }
+let rNom = null;   // asignación en edición: { id, texto, q, recurso, factor, soloProv, nuevo, nGrupo, nDesc, nUni }
+let cat = null, catCargando = false, catFallo = false, catPrecios = null;   // catálogo de materiales (cat_recurso) y precios reales
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
 let rObra = "", rVer = "revisar", rBus = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
 let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "";
@@ -180,7 +181,7 @@ async function cargarRubros(obra) {
     rRubros[obra] = rbReal.length ? rbReal : rbAll;   // con presupuesto real, los materiales se controlan contra él
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
     for (let i = 0; i < claves.length; i += 40) {
-      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,descripcion,material,unidad,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,codigo,descripcion,material,recurso,factor,unidad,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
       if (error) throw error;
       lin.push(...(data || []));
     }
@@ -202,7 +203,7 @@ function htmlRubros() {
   if (!rObra || !conFact.some((o) => o.id === rObra)) rObra = conFact[0].id;
   const cab = `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, proveedor…" value="${esc(rBus)}"></label>
     <label class="fld"><span>Obra</span><select id="rObra">${conFact.map((o) => `<option value="${esc(o.id)}"${rObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
-    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option></select></label>${filtroFechas()}</div>`;
+    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option><option value="precios"${rVer === "precios" ? " selected" : ""}>Precios por material</option></select></label>${filtroFechas()}</div>`;
   if (rError) return cab + `<div class="empty"><span>${esc(rError)}</span></div>`;
   const todo = rLineas[rObra], lin = todo && todo.filter((x) => enRango(x.f));
   if (!lin) { if (!rCargando) setTimeout(() => cargarRubros(rObra), 0); return cab + `<div class="empty"><span>Cargando materiales…</span></div>`; }
@@ -217,6 +218,7 @@ function htmlRubros() {
     return cab + kp + `<div class="tblw"><table><thead><tr><th>Rubro</th><th>Materiales</th><th>Por revisar</th><th>Subtotal</th></tr></thead><tbody>${filas.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${v.n}</td><td>${v.rev ? `<span class="rojo">${v.rev}</span>` : "0"}</td><td>${money(v.s)}</td></tr>`).join("")}</tbody></table></div>`;
   }
   if (rVer === "tabla") return cab + kp + htmlTabla(lin);
+  if (rVer === "precios") return cab + htmlPrecios();
   const q = rBus.trim().toLowerCase();
   const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
   return cab + kp + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
@@ -246,6 +248,7 @@ function filasTabla(lin) {
     .sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "es", { numeric: true })) * rOrd.d; });
 }
 function htmlTabla(lin) {
+  if (!cat && lin.some((x) => x.recurso)) setTimeout(cargarCatalogo, 0);
   const lista = filasTabla(lin), ver = lista.slice(0, 400), th = (k, t) => `<th><button type="button" class="thb" data-rord="${k}">${t}${rOrd.k === k ? (rOrd.d > 0 ? " ▲" : " ▼") : ""}</button></th>`;
   const tot = lista.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
   return `<div class="xlbar">
@@ -258,29 +261,94 @@ function htmlTabla(lin) {
     <div class="totline"><span>${lista.length} materiales</span><b>${money(tot)}</b><span>sin IVA</span></div>
     <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("fac", "N.° factura")}${th("mat", "Material")}${th("cant", "Cant.")}<th>Unidad</th><th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
     <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}"><td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td><td>${fmtF(x.f.fecha_emision)}</td><td>${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td><td class="nf">${esc(x.f.numero || "")}</td>
-      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${esc(x.descripcion)}</small>` : esc(x.descripcion)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.material ? "cambiar nombre" : "nombrar"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span> ` : ""}${esc(x.descripcion)}</small>` : esc(x.descripcion)}${avisoUnidad(x)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
     <datalist id="uniLista">${["u", "kg", "m", "m2", "m3", "saco", "gal", "l", "varilla 12 m", "rollo", "caja", "día", "mes", "viaje", "global"].map((u) => `<option value="${u}">`).join("")}</datalist>
     ${lista.length > 400 ? `<span class="code">Se muestran 400 de ${lista.length}: usa el buscador o «Solo por revisar» para acotar. La asignación a iguales sí alcanza a todos.</span>` : ""}`;
 }
 
-/* ---------- equivalencias: código o texto del proveedor → nombre propio del material ---------- */
+/* ---------- catálogo de materiales: cada línea de factura se asigna a un material del catálogo (clase › subclase › grupo) ---------- */
+const sinTilde = (v) => String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const UNI_EQ = { und: "u", unidad: "u", un: "u", pza: "u", galo: "gal", galon: "gal", lt: "l", ltr: "l", ml: "m", roll: "rollo", dia: "día" };
+const uniNorm = (u) => { const k = sinTilde(u).trim(); return UNI_EQ[k] || k; };
+async function cargarCatalogo() {
+  if (cat || catCargando || catFallo) return;
+  catCargando = true;
+  try {
+    const [cl, sc, gr, rc] = await Promise.all([sb.from("cat_clase").select("codigo,descripcion"), sb.from("cat_subclase").select("codigo,clase,descripcion"), sb.from("cat_grupo").select("codigo,subclase,descripcion").order("codigo"),
+      todasPag(() => sb.from("cat_recurso").select("codigo,grupo,descripcion,unidad,precio_ref").eq("activo", true).order("codigo"))]);
+    const err = cl.error || sc.error || gr.error || rc.error; if (err) throw err;
+    const C = Object.fromEntries(cl.data.map((c) => [c.codigo, c.descripcion])), S = Object.fromEntries(sc.data.map((c) => [c.codigo, c]));
+    const grupos = gr.data.map((g) => { const s = S[g.subclase] || {}; return { codigo: g.codigo, ruta: [C[s.clase], s.descripcion, g.descripcion].filter(Boolean).join(" › ") }; });
+    const G = Object.fromEntries(grupos.map((g) => [g.codigo, g.ruta]));
+    cat = { grupos, rec: rc.data.map((r) => ({ ...r, ruta: G[r.grupo] || "", k: sinTilde(r.codigo + " " + r.descripcion) })) };
+    cat.por = Object.fromEntries(cat.rec.map((r) => [r.codigo, r]));
+  } catch (e) { catFallo = true; toast("No se pudo cargar el catálogo: " + (e.message || e)); }
+  catCargando = false; if (rNom || rVer === "precios" || rVer === "tabla") renderKeep();
+}
+function avisoUnidad(x) {
+  if (!x.recurso || !cat || !x.unidad) return "";
+  const r = cat.por[x.recurso]; if (!r || !r.unidad || uniNorm(r.unidad) === uniNorm(x.unidad) || num(x.factor) > 0) return "";
+  return `<span class="uav" title="La factura viene en ${esc(x.unidad)} y el catálogo en ${esc(r.unidad)}: falta el factor de conversión">unidad distinta</span>`;
+}
+function htmlResultados() {
+  if (!cat) return `<div class="vac">Cargando catálogo…</div>`;
+  const ps = sinTilde(rNom.q).split(/\s+/).filter(Boolean);
+  if (!ps.length) return `<div class="vac">Escribe para buscar entre ${cat.rec.length} materiales.</div>`;
+  const res = cat.rec.filter((r) => ps.every((p) => r.k.includes(p))).slice(0, 40);
+  return res.map((r) => `<button type="button" data-crec="${esc(r.codigo)}" class="${rNom.recurso === r.codigo ? "on" : ""}">${esc(r.descripcion)} <span class="ccod">${esc(r.unidad || "")}${num(r.precio_ref) ? " · ref. " + money(num(r.precio_ref)) : ""}</span><small>${esc(r.codigo)} · ${esc(r.ruta)}</small></button>`).join("")
+    || `<div class="vac">No hay materiales con «${esc(rNom.q)}». Prueba con menos palabras o crea uno nuevo.</div>`;
+}
 function htmlNombrar() {
   const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)); if (!x) return "";
-  return `<div class="nombox"><span class="code">Proveedor: <b>${esc(x.f.razon_social || x.f.ruc_emisor)}</b> · en la factura dice «${esc(x.descripcion)}»</span>
-    <div class="filtros"><label class="fld"><span>Código o texto que lo identifica</span><input id="nTexto" type="text" value="${esc(rNom.texto)}"></label>
-      <label class="fld"><span>Cómo quieres llamarlo</span><input id="nMat" type="text" placeholder="Hormigón premezclado f'c 280 kg/cm2" value="${esc(rNom.material)}"></label></div>
+  const r = cat && rNom.recurso ? cat.por[rNom.recurso] : null, distinta = r && r.unidad && x.unidad && uniNorm(r.unidad) !== uniNorm(x.unidad);
+  return `<div class="nombox"><span class="code">Proveedor: <b>${esc(x.f.razon_social || x.f.ruc_emisor)}</b> · en la factura dice «${esc(x.descripcion)}»${x.codigo ? ` (código ${esc(x.codigo)})` : ""}${x.unidad ? ` · unidad ${esc(x.unidad)}` : ""}</span>
+    <label class="fld"><span>Buscar en el catálogo</span><input id="nBus" type="search" placeholder="Código o descripción" value="${esc(rNom.q)}"></label>
+    <div class="cres" id="nRes">${htmlResultados()}</div>
+    ${r ? `<span class="code">Elegido: <b>${esc(r.descripcion)}</b> · ${esc(r.codigo)} · ${esc(r.unidad || "sin unidad")} · ${esc(r.ruta)}</span>` : `<span class="code">Elige un material de la lista.</span>`}
+    ${distinta ? `<label class="fld"><span>La factura viene en ${esc(x.unidad)} y el catálogo en ${esc(r.unidad)}: ¿cuántos ${esc(r.unidad)} tiene 1 ${esc(x.unidad)}?</span><input id="nFactor" type="number" inputmode="decimal" step="any" min="0" placeholder="Factor de conversión" value="${esc(rNom.factor)}"></label>` : ""}
+    <label class="fld"><span>Se aplica a las líneas que digan (si lo dejas igual, solo a esta descripción exacta)</span><input id="nTexto" type="text" value="${esc(rNom.texto)}"></label>
     <label class="chk"><input type="checkbox" id="nProv"${rNom.soloProv ? " checked" : ""}>Solo cuando lo facture este proveedor</label>
-    <div class="xlbar"><button class="btn sm primary" type="button" data-act="nomOk">Guardar y aplicar a todas las facturas</button><button class="btn sm" type="button" data-act="nomNo">Cancelar</button></div></div>`;
+    <div class="xlbar"><button class="btn sm primary" type="button" data-act="nomOk"${r ? "" : " disabled"}>Asignar y aplicar a todas las facturas</button><button class="btn sm" type="button" data-act="nomNuevo">${rNom.nuevo ? "No crear" : "No está: crear material nuevo"}</button><button class="btn sm" type="button" data-act="nomNo">Cancelar</button></div>
+    ${rNom.nuevo ? `<div class="filtros"><label class="fld"><span>Categoría (clase › subclase › grupo)</span><select id="nGrupo"><option value="">Elegir…</option>${(cat ? cat.grupos : []).map((g) => `<option value="${esc(g.codigo)}"${rNom.nGrupo === g.codigo ? " selected" : ""}>${esc(g.ruta)}</option>`).join("")}</select></label>
+      <label class="fld"><span>Descripción</span><input id="nDesc" type="text" value="${esc(rNom.nDesc)}"></label>
+      <label class="fld"><span>Unidad</span><input id="nUni" type="text" value="${esc(rNom.nUni)}" placeholder="U, KG, M2…"></label></div>
+      <div class="xlbar"><button class="btn sm primary" type="button" data-act="nomCrear">Crear en el catálogo</button><span class="code">El código se genera solo dentro del grupo.</span></div>` : ""}</div>`;
 }
-async function guardarNombre() {
-  const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)), texto = rNom.texto.trim(), mat = rNom.material.trim().replace(/\\/g, "");
-  if (!x || texto.length < 3) return toast("Escribe el código o texto que identifica al material (mínimo 3 caracteres).");
-  if (!mat) return toast("Escribe cómo quieres llamar al material.");
-  const { error } = await sb.from("material_equivalencias").insert({ ruc_emisor: rNom.soloProv ? x.f.ruc_emisor : null, patron: texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), material: mat });
+async function crearMaterial() {
+  if (!rNom.nGrupo) return toast("Elige la categoría del material nuevo.");
+  if (!rNom.nDesc.trim()) return toast("Escribe la descripción del material.");
+  const { data, error } = await sb.rpc("cat_recurso_nuevo", { p_grupo: rNom.nGrupo, p_descripcion: rNom.nDesc, p_unidad: rNom.nUni || null, p_precio: null });
+  if (error) return toast("No se pudo crear: " + error.message);
+  const g = cat.grupos.find((k) => k.codigo === rNom.nGrupo) || {}, r = { codigo: data, grupo: rNom.nGrupo, descripcion: rNom.nDesc.trim().toUpperCase(), unidad: (rNom.nUni || "").trim().toUpperCase() || null, precio_ref: null, ruta: g.ruta || "" };
+  r.k = sinTilde(r.codigo + " " + r.descripcion); cat.rec.push(r); cat.por[r.codigo] = r;
+  rNom.recurso = data; rNom.nuevo = false; rNom.q = r.descripcion; toast("Material creado: " + data); render();
+}
+async function guardarAsignacion() {
+  const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(rNom.id)), r = cat && cat.por[rNom.recurso], texto = rNom.texto.trim(), escR = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!x || !r) return toast("Elige el material del catálogo.");
+  if (texto.length < 3) return toast("El texto que identifica al material debe tener al menos 3 caracteres.");
+  const distinta = r.unidad && x.unidad && uniNorm(r.unidad) !== uniNorm(x.unidad), factor = num(rNom.factor);
+  if (distinta && !(factor > 0)) return toast("Las unidades son distintas: escribe el factor de conversión.");
+  // misma descripción exacta (cualquier código del proveedor) o cualquier línea que contenga el texto
+  const exacta = texto === x.descripcion.trim(), patron = exacta ? "^\\s*" + escR(texto) + (/\s/.test(x.codigo || "") ? "\\s+" + escR(x.codigo.trim()) + "$" : "\\s+[^ ]*$") : escR(texto);
+  const ruc = rNom.soloProv ? x.f.ruc_emisor : null;
+  let q = sb.from("material_equivalencias").delete().eq("patron", patron); q = ruc ? q.eq("ruc_emisor", ruc) : q.is("ruc_emisor", null);
+  const d = await q; if (d.error) return toast("No se pudo guardar: " + d.error.message);
+  const { error } = await sb.from("material_equivalencias").insert({ ruc_emisor: ruc, patron, material: r.descripcion.replace(/\\/g, ""), recurso: r.codigo, factor: distinta ? factor : null });
   if (error) return toast("No se pudo guardar: " + error.message);
-  const r = await sb.rpc("materiales_aplicar");
-  rNom = null; toast(r.error ? "Guardado, pero no se pudo aplicar: " + r.error.message : "Nombre aplicado en " + (r.data || 0) + " facturas");
+  const a = await sb.rpc("materiales_aplicar");
+  rNom = null; catPrecios = null; toast(a.error ? "Guardado, pero no se pudo aplicar: " + a.error.message : "Material asignado en " + (a.data || 0) + " facturas");
   rLineas = {}; render();
+}
+// Precio real de compra de cada material ya asignado, contra el precio de referencia del catálogo
+function htmlPrecios() {
+  if (!cat) { cargarCatalogo(); return `<div class="empty"><span>Cargando catálogo…</span></div>`; }
+  if (!catPrecios) { sb.from("cat_recurso_precios").select("*").then(({ data, error }) => { catPrecios = error ? [] : data || []; if (error) toast("No se pudieron leer los precios: " + error.message); if (rVer === "precios") render(); }); return `<div class="empty"><span>Calculando precios…</span></div>`; }
+  const q = sinTilde(rBus), filas = catPrecios.map((p) => ({ p, r: cat.por[p.recurso] || { codigo: p.recurso, descripcion: p.recurso, k: sinTilde(p.recurso) } })).filter((f) => !q || f.r.k.includes(q)).sort((a, b) => num(b.p.subtotal) - num(a.p.subtotal));
+  if (!catPrecios.length) return `<div class="empty"><b>Todavía no hay materiales asignados al catálogo.</b><span>En «Tabla tipo Excel» usa «asignar material» en cada línea; aquí aparece el precio promedio, mínimo, máximo y último de cada uno.</span></div>`;
+  const dif = (f) => { const ref = num(f.r.precio_ref), pr = num(f.p.precio_prom); return ref > 0 && pr > 0 ? (pr / ref - 1) * 100 : null; };
+  return `<div class="totline"><span>${filas.length} materiales asignados (todas las obras)</span></div><div class="tblw xl"><table><thead><tr><th>Código</th><th>Material</th><th>Unidad</th><th>Compras</th><th>Prov.</th><th>Promedio</th><th>Mínimo</th><th>Máximo</th><th>Último</th><th>Ref. catálogo</th><th>Dif.</th></tr></thead><tbody>${filas.map((f) => { const d = dif(f); return `<tr class="${num(f.p.precio_max) > num(f.p.precio_min) * 3 ? "rev" : ""}"><td class="nf">${esc(f.r.codigo)}</td><td class="ds">${esc(f.r.descripcion)}<small>${esc(f.r.ruta || "")}</small></td><td>${esc(f.r.unidad || "")}</td><td>${f.p.lineas}</td><td>${f.p.proveedores}</td><td><b>${money(num(f.p.precio_prom))}</b></td><td>${money(num(f.p.precio_min))}</td><td>${money(num(f.p.precio_max))}</td><td>${money(num(f.p.precio_ultimo))}</td><td>${num(f.r.precio_ref) ? money(num(f.r.precio_ref)) : "—"}</td><td>${d === null ? "—" : (d > 0 ? "+" : "") + d.toFixed(0) + " %"}</td></tr>`; }).join("")}</tbody></table></div>
+    <span class="code">Promedio ponderado por cantidad, sin IVA. En rojo: el precio máximo es más de 3 veces el mínimo (revisar unidad o factor).</span>`;
 }
 // Unidad en que factura el proveedor: se guarda para todas las líneas con la misma descripción
 async function guardarUnidad(t) {
@@ -301,8 +369,8 @@ async function guardarRubros(ids, rubroId) {
 }
 function descargarCsv() {
   const lin = filasTabla(rLineas[rObra] || []), rs = rRubros[rObra] || [], c = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"', n = (v) => String(num(v)).replace(".", ",");
-  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "Unidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota"].map(c).join(";")]
-    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), c(x.unidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota)].join(";"); }));
+  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "Unidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota", "Código catálogo", "Factor"].map(c).join(";")]
+    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), c(x.unidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota), c(x.recurso), x.factor ? n(x.factor) : ""].join(";"); }));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "Materiales por rubro - " + obraNom(rObra) + ".csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
@@ -368,7 +436,8 @@ async function abrirArchivo(ruta) {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "fBus") { fBus = t.value; const p = t.selectionStart; render(); const b = $("#fBus"); b.focus(); b.setSelectionRange(p, p); }
-  if (rNom && (t.id === "nTexto" || t.id === "nMat")) { rNom[t.id === "nTexto" ? "texto" : "material"] = t.value; return; }
+  if (rNom && t.id === "nBus") { rNom.q = t.value; const r = $("#nRes"); if (r) r.innerHTML = htmlResultados(); return; }
+  if (rNom && { nTexto: "texto", nFactor: "factor", nDesc: "nDesc", nUni: "nUni" }[t.id]) { rNom[{ nTexto: "texto", nFactor: "factor", nDesc: "nDesc", nUni: "nUni" }[t.id]] = t.value; return; }
   if (t.id === "rBus") { rBus = t.value; const p = t.selectionStart; render(); const b = $("#rBus"); b.focus(); b.setSelectionRange(p, p); }
 });
 document.addEventListener("change", (e) => {
@@ -379,6 +448,7 @@ document.addEventListener("change", (e) => {
   if (t.id === "rObra") { rObra = t.value; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
   if (t.dataset.uni) return guardarUnidad(t);
   if (t.id === "nProv" && rNom) { rNom.soloProv = t.checked; return; }
+  if (t.id === "nGrupo" && rNom) { rNom.nGrupo = t.value; return; }
   if (t.id === "rSolo") { rSolo = t.checked; renderKeep(); return; }
   if (t.id === "rIgual") { rIgual = t.checked; return; }
   if (t.id === "rMasivo") { rMasivo = t.value; return; }
@@ -396,9 +466,12 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.ver) return verDetalle(b.dataset.ver);
   if (b.dataset.rord) { rOrd = { k: b.dataset.rord, d: rOrd.k === b.dataset.rord ? -rOrd.d : 1 }; renderKeep(); return; }
   if (b.dataset.act === "rcsv") return descargarCsv();
-  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; const cod = (x.descripcion.match(/\b(?=[A-Z0-9-]*\d)[A-Z0-9-]{6,}\b/i) || [])[0]; rNom = { id: x.id, texto: cod || x.descripcion.trim(), material: x.material || "", soloProv: true }; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; rNom = { id: x.id, texto: x.descripcion.trim(), q: x.descripcion.trim().split(/\s+/).slice(0, 2).join(" "), recurso: x.recurso || "", factor: x.factor || "", soloProv: true, nuevo: false, nGrupo: "", nDesc: x.descripcion.trim(), nUni: x.unidad || "" }; cargarCatalogo(); render(); window.scrollTo(0, 0); return; }
   if (b.dataset.act === "nomNo") { rNom = null; renderKeep(); return; }
-  if (b.dataset.act === "nomOk") return guardarNombre();
+  if (b.dataset.act === "nomOk") return guardarAsignacion();
+  if (b.dataset.act === "nomNuevo" && rNom) { rNom.nuevo = !rNom.nuevo; render(); return; }
+  if (b.dataset.act === "nomCrear") return crearMaterial();
+  if (b.dataset.crec && rNom) { rNom.recurso = b.dataset.crec; render(); return; }
   if (b.dataset.act === "rasignar") { if (!rMasivo) return toast("Elige el rubro para los seleccionados."); const ids = [...rSel]; rSel = new Set(); await guardarRubros(ids, rMasivo === "_sin" ? "" : rMasivo); return; }
   if (b.dataset.okrubro) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.okrubro); if (x) await guardarRubro(x.id, x.rubro_id); return; }
   if (b.dataset.arch) return abrirArchivo(b.dataset.arch);
