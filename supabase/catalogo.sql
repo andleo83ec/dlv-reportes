@@ -53,3 +53,11 @@ from facturas_proveedor_detalle d join facturas_proveedor f using (clave_acceso)
 where d.recurso is not null and f.estado = 'procesada' and f.cod_doc <> '04' and d.cantidad > 0
 group by d.recurso;
 grant select on public.cat_recurso_precios to authenticated;
+
+-- Migración «facturas_detalle_codigo_aux»: columnas del RIDE que antes se mezclaban en la descripción
+alter table public.facturas_proveedor_detalle
+  add column if not exists codigo_aux text,
+  add column if not exists detalle text,
+  add column if not exists releido_en timestamptz;
+-- Migración «facturas_sri_codigo_aux_detalle»: facturas_sri_procesar_una guarda también codigoAuxiliar y detallesAdicionales del XML.
+-- Dic 2026: 1.914 líneas cargadas desde el texto del PDF se releyeron por columnas (texto anterior en descripcion_original).

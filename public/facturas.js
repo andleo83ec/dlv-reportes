@@ -181,7 +181,7 @@ async function cargarRubros(obra) {
     rRubros[obra] = rbReal.length ? rbReal : rbAll;   // con presupuesto real, los materiales se controlan contra él
     const fs = facts.filter((f) => f.obra_id === obra && f.estado === "procesada"), claves = fs.map((f) => f.clave_acceso), lin = [];
     for (let i = 0; i < claves.length; i += 40) {
-      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,codigo,descripcion,material,recurso,factor,unidad,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
+      const { data, error } = await sb.from("facturas_proveedor_detalle").select("id,clave_acceso,linea,codigo,codigo_aux,detalle,descripcion,material,recurso,factor,unidad,cantidad,precio_unitario,subtotal,rubro_id,rubro_confianza,rubro_nota").in("clave_acceso", claves.slice(i, i + 40)).order("clave_acceso").order("linea");
       if (error) throw error;
       lin.push(...(data || []));
     }
@@ -221,11 +221,11 @@ function htmlRubros() {
   if (rVer === "precios") return cab + htmlPrecios();
   if (rVer === "catalogo") return cab + htmlCatalogo();
   const q = rBus.trim().toLowerCase();
-  const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
+  const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.material, x.codigo, x.detalle, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
   if (!cat && lin.some((x) => x.recurso)) setTimeout(cargarCatalogo, 0);
   return cab + kp + (rNom ? htmlNombrar() : "") + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
       <div class="fh"><span class="pr">${x.material ? esc(x.material) + " · " : ""}${esc(x.descripcion)}</span><b class="tt">${money(signo(x.f) * num(x.subtotal))}</b></div>
-      <div class="meta"><span>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })} × ${money(num(x.precio_unitario))}</span><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${esc(x.f.numero)}</span><span>${fmtF(x.f.fecha_emision)}</span>${x.f.asignada_por === "asumida_por_carpeta" ? `<span class="chip rojo">Obra asumida</span>` : ""}</div>
+      <div class="meta"><span>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })} × ${money(num(x.precio_unitario))}</span><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${esc(x.f.numero)}</span><span>${fmtF(x.f.fecha_emision)}</span>${codLinea(x) ? `<span class="ccod">${esc(codLinea(x))}</span>` : ""}${x.f.asignada_por === "asumida_por_carpeta" ? `<span class="chip rojo">Obra asumida</span>` : ""}</div>
       ${x.rubro_nota ? `<div class="meta"><span class="${porRevisar(x) ? "rojo" : ""}">${esc(x.rubro_nota)}</span></div>` : ""}
       ${esAdmin() ? `<div class="meta">${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span>` : `<span class="rojo">Sin material del catálogo</span>`}${avisoUnidad(x)}<button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button></div>` : ""}
       <label class="fld"><span>Rubro</span>${selRubro(x)}</label>
@@ -247,7 +247,7 @@ function renderKeep() { const el = $(".tblw.xl"), st = el ? el.scrollTop : 0, sl
 function filasTabla(lin) {
   const q = rBus.trim().toLowerCase(), rs = rRubros[rObra] || [], cod = (x) => ((rs.find((r) => r.id === x.rubro_id) || {}).codigo || "~");
   const val = { fecha: (x) => String(x.f.fecha_emision), prov: (x) => String(x.f.razon_social || ""), fac: (x) => String(x.f.numero || ""), mat: (x) => x.material || x.descripcion, cant: (x) => num(x.cantidad), sub: (x) => num(x.subtotal), rubro: (x) => cod(x) }[rOrd.k];
-  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.material, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
+  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.material, x.codigo, x.codigo_aux, x.detalle, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
     .sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "es", { numeric: true })) * rOrd.d; });
 }
 function htmlTabla(lin) {
@@ -264,7 +264,7 @@ function htmlTabla(lin) {
     <div class="totline"><span>${lista.length} materiales</span><b>${money(tot)}</b><span>sin IVA</span></div>
     <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("fac", "N.° factura")}${th("mat", "Material")}${th("cant", "Cant.")}<th>Unidad</th><th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
     <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}"><td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td><td>${fmtF(x.f.fecha_emision)}</td><td>${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td><td class="nf">${esc(x.f.numero || "")}</td>
-      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span> ` : ""}${esc(x.descripcion)}</small>` : esc(x.descripcion)}${avisoUnidad(x)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span> ` : ""}${esc(x.descripcion)}</small>` : esc(x.descripcion)}${codLinea(x) ? `<small class="ccod">${esc(codLinea(x))}</small>` : ""}${avisoUnidad(x)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
     <datalist id="uniLista">${["u", "kg", "m", "m2", "m3", "saco", "gal", "l", "varilla 12 m", "rollo", "caja", "día", "mes", "viaje", "global"].map((u) => `<option value="${u}">`).join("")}</datalist>
     ${lista.length > 400 ? `<span class="code">Se muestran 400 de ${lista.length}: usa el buscador o «Solo por revisar» para acotar. La asignación a iguales sí alcanza a todos.</span>` : ""}`;
 }
@@ -304,6 +304,7 @@ function catFiltrados() {
   const base = cat.rec.filter((r) => (!rNom.fClase || r.clase === rNom.fClase) && (!rNom.fSub || r.sub === rNom.fSub) && (!rNom.fGrupo || r.grupo === rNom.fGrupo));
   return ps.length ? base.map((r) => ({ r, n: ps.filter((p) => r.k.includes(p)).length })).filter((m) => m.n).sort((x, y) => y.n - x.n).map((m) => m.r) : base;
 }
+const codLinea = (x) => [x.codigo ? "cód. " + x.codigo : "", x.codigo_aux && x.codigo_aux !== x.codigo ? "aux. " + x.codigo_aux : "", x.detalle || ""].filter(Boolean).join(" · ");
 function htmlResultados() {
   if (!cat) return `<option value="">${catFallo ? "No se pudo cargar el catálogo: recarga la página" : "Cargando catálogo…"}</option>`;
   const todos = catFiltrados(), res = todos.slice(0, 400), sel = rNom.recurso && cat.por[rNom.recurso];
@@ -421,8 +422,8 @@ async function guardarRubros(ids, rubroId) {
 }
 function descargarCsv() {
   const lin = filasTabla(rLineas[rObra] || []), rs = rRubros[rObra] || [], c = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"', n = (v) => String(num(v)).replace(".", ",");
-  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "Unidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota", "Código catálogo", "Factor"].map(c).join(";")]
-    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), c(x.unidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota), c(x.recurso), x.factor ? n(x.factor) : ""].join(";"); }));
+  const filas = [["Fecha", "Proveedor", "RUC", "Factura", "Material", "Descripción del proveedor", "Cantidad", "Unidad", "P. unitario", "Subtotal", "Código rubro", "Rubro", "Capítulo", "Confianza", "Nota", "Código catálogo", "Factor", "Código proveedor", "Código auxiliar", "Detalle adicional"].map(c).join(";")]
+    .concat(lin.map((x) => { const r = rs.find((k) => k.id === x.rubro_id) || {}; return [c(fmtF(x.f.fecha_emision)), c(x.f.razon_social), c(x.f.ruc_emisor), c(x.f.numero), c(x.material || x.descripcion), c(x.descripcion), n(x.cantidad), c(x.unidad), n(x.precio_unitario), n(signo(x.f) * num(x.subtotal)), c(r.codigo), c(r.descripcion), c(r.capitulo), c(x.rubro_confianza), c(x.rubro_nota), c(x.recurso), x.factor ? n(x.factor) : "", c(x.codigo), c(x.codigo_aux), c(x.detalle)].join(";"); }));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "Materiales por rubro - " + obraNom(rObra) + ".csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
