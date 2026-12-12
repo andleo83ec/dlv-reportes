@@ -1,5 +1,5 @@
 /* Compras: procesos por etapa, comparativo en tabla, orden con recepción y factura */
-.wrap{max-width:1000px}
+.wrap{max-width:1180px}
 .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .h2{font-family:var(--display);font-size:1.2rem;text-transform:uppercase;letter-spacing:.04em;color:var(--navy)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}

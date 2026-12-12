@@ -1,5 +1,5 @@
 /* Control de costos: resumen con márgenes, meta vs real por categoría, gráfico mensual y lista de gastos */
-.wrap{max-width:1000px}
+.wrap{max-width:1180px}
 .segtabs.tres{grid-template-columns:repeat(3,1fr)}
 .h2{font-family:var(--display);font-size:1.2rem;text-transform:uppercase;letter-spacing:.04em;color:var(--navy)}
 .kpis span.code{font-size:.66rem;line-height:1.3}

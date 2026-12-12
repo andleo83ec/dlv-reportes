@@ -1,6 +1,6 @@
 /* Portal DLV: saludo con el estado de reportes del día, buscador y menú de programas por categoría en tarjetas */
 body.portal{padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
-.portal .wrap{max-width:1080px;gap:22px}
+.portal .wrap{max-width:1180px;gap:22px}
 @media (max-width:600px){.portal .card{min-height:0}.hello h1{font-size:1.9rem}}
 .portal .toast{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

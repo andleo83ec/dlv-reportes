@@ -1,5 +1,5 @@
 /* Marcación: panel del día con selfies, enlaces por trabajador, zona de la obra y quiosco */
-.wrap{max-width:900px}
+.wrap{max-width:1080px}
 .segtabs.tres{grid-template-columns:repeat(3,1fr)}
 .alertbar.mal{border-color:var(--bad);background:var(--bad-bg)}
 .caja{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--sh)}

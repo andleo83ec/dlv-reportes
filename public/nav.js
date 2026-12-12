@@ -42,7 +42,7 @@
     if (!top || actual === "/visor") return;
     const side = document.createElement("aside");
     side.className = "side"; side.setAttribute("aria-label", "Programas de la plataforma"); side.hidden = true;
-    side.innerHTML = `<div class="sb-brand"><span class="sb-logo">DLV</span><span class="sb-name"><b>DLV</b><small>Plataforma de obra</small></span></div>` +
+    side.innerHTML = `<div class="sb-brand"><span class="sb-logo">D</span><span class="sb-name"><b>DLV Construcciones</b><small>Plataforma de obra</small></span></div>` +
       GRUPOS.map((g) => `<nav class="sb-grp">${g.h ? `<div class="sb-h">${g.h}</div>` : ""}${g.it.map(([href, t, ic, adm]) =>
         `<a class="sb-it" href="${href}"${adm ? ' data-admin="1"' : ""}${href === actual ? ' aria-current="page"' : ""}>${svg(ic)}<span>${t}</span></a>`).join("")}</nav>`).join("") +
       `<div class="sb-foot"><span class="sb-av" id="sbAv">·</span><span class="sb-who"><b id="sbNom">&nbsp;</b><small id="sbRol"></small></span><button class="sb-out" id="sbAvisos" type="button" title="Avisos en este teléfono" aria-label="Avisos en este teléfono">${svg("campana")}</button><button class="sb-out" id="sbOut" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">${svg("salir")}</button></div>`;

@@ -1,4 +1,5 @@
 /* Estado de pago: resumen económico arriba, rubros en filas con la cantidad del período editable */
+.wrap{max-width:1080px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px}
 @media (max-width:480px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis b{font-size:.9rem}}
 .kpis div{display:flex;flex-direction:column;min-width:0}

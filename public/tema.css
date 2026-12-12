@@ -128,3 +128,160 @@ table th{font-weight:500}
 .dlv-instalar button{position:absolute;top:8px;right:8px;border:0;background:var(--soft);color:var(--muted);width:28px;height:28px;border-radius:99px;font-size:1.1rem;line-height:1}
 .sb-campana svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media (min-width:1024px){body.con-side .sb-campana{display:none}}
+
+/* =====================================================================
+   Estilo DLV (dic 2026): el del mockup de Facturas SRI aplicado a toda la plataforma.
+   Grises cálidos de la papelería, letra tipo DIN (Barlow; DIN Medium para la marca),
+   acento pizarra, semáforo verde/ámbar/rojo y tarjetas tipo KPI. Va al final para mandar sobre lo anterior.
+   ===================================================================== */
+@font-face{font-family:"DIN DLV";src:url("/fonts/DIN-Medium.ttf") format("truetype");font-weight:500 700;font-display:swap}
+:root{
+  --bg:#f3f3f1; --surface:#ffffff; --ink:#1f2328; --muted:#5f6670; --line:#e6e6e3; --field:#ffffff;
+  --navy:#3a4250; --on-navy:#ffffff; --hivis:#d9a520; --hivis-ink:#1f2328; --soft:#ededea; --soft2:#fafaf9; --acc:#3a4250;
+  --ok:#1e6b3a; --ok-bg:#e3f1e7; --warn:#6b4e00; --warn-bg:#fff4d6; --bad:#a3261b; --bad-bg:#fbe4e1;
+  --display:"Barlow Semi Condensed","Barlow",system-ui,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Barlow",system-ui,sans-serif;
+  --brand:"DIN DLV","Barlow Semi Condensed",sans-serif;
+  --r:14px; --rs:10px; --sh:none;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141517; --surface:#1c1e21; --ink:#f1f1ef; --muted:#a3a8b0; --line:#2c2f34; --field:#17191b;
+  --navy:#c9ced6; --on-navy:#1c1e21; --hivis:#e0b43a; --hivis-ink:#141517; --soft:#26292d; --soft2:#202326; --acc:#c9ced6;
+  --ok:#6fcf8d; --ok-bg:#16301f; --warn:#f0c75a; --warn-bg:#2e2611; --bad:#f08a80; --bad-bg:#3a1a17}}
+:root[data-theme="dark"]{
+  --bg:#141517; --surface:#1c1e21; --ink:#f1f1ef; --muted:#a3a8b0; --line:#2c2f34; --field:#17191b;
+  --navy:#c9ced6; --on-navy:#1c1e21; --hivis:#e0b43a; --hivis-ink:#141517; --soft:#26292d; --soft2:#202326; --acc:#c9ced6;
+  --ok:#6fcf8d; --ok-bg:#16301f; --warn:#f0c75a; --warn-bg:#2e2611; --bad:#f08a80; --bad-bg:#3a1a17}
+
+body{font-size:15.5px;letter-spacing:0;font-variant-numeric:tabular-nums}
+h1,h2,h3{letter-spacing:.005em}
+:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+
+/* Títulos de página y de sección */
+.listhead h1,.login h1,.hello h1{font-family:var(--display)!important;font-weight:600!important;font-size:2rem!important;letter-spacing:.005em!important}
+.h2,.tbh h3,.cat-h h2,.h3n{font-family:var(--display)!important;font-weight:600!important;font-size:1.25rem!important;text-transform:none!important;letter-spacing:.005em!important;color:var(--ink)!important}
+.sec>summary h2{font-size:1.12rem!important}
+.cat-h{border-bottom:0!important;padding-bottom:0!important}
+
+/* Tarjetas */
+.sec,.obracard,.rep,.login,.fac,.rubros,.sumcard,.hoy,.tbox,.tcard,.banner,.empty,.card{border-color:var(--line)!important;border-radius:var(--r)!important;box-shadow:none!important}
+.obracard,.tbox{padding:18px 20px!important;gap:14px!important}
+.rep:hover,.tcard:hover,a.card:hover,button.card:hover{border-color:#cfcfcb!important;background:var(--soft2)!important}
+
+/* KPI: cada indicador en su propia tarjeta, con el número grande */
+.kpis{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important;gap:10px!important}
+.kpis>div{background:var(--soft2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;gap:4px}
+.kpis small{font-size:.8rem!important;font-weight:500!important;color:var(--muted)!important}
+.kpis b{font-family:var(--display)!important;font-weight:600!important;font-size:1.55rem!important;line-height:1.1;letter-spacing:.005em}
+.kpis span.code{font-family:var(--body)}
+.kv small,.plazo small{font-size:.78rem!important;color:var(--muted)}
+.kv2 b,.mini b,.bar3 b,.plazo b,.totline b,.rep .d,.tot,.acum{font-family:var(--body)!important}
+
+/* Botones */
+.btn{border-radius:var(--rs);font-weight:500;letter-spacing:0;box-shadow:none;border-color:#dcdcd8}
+.btn.primary,a.btn.primary{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
+.btn.primary:hover{background:var(--navy);opacity:.9}
+.btn.danger{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.chipsel button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+
+/* Campos */
+input[type=text],input[type=number],input[type=date],input[type=email],input[type=password],input[type=tel],input[type=search],select,textarea{border-color:#dcdcd8}
+input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 0 3px color-mix(in srgb,var(--navy) 14%,transparent)}
+.fld>span{font-size:.82rem!important}
+
+/* Etiquetas de estado (pastillas) */
+.pill,.chip,.bimst,.badge,.urg{border-radius:99px!important;font-family:var(--body)!important;font-size:.76rem!important;font-weight:500!important;padding:3px 9px!important;letter-spacing:0!important;border-color:transparent!important}
+.pill,.chip{background:var(--soft);color:#3a4250}
+.num{background:var(--soft);color:var(--ink);border-radius:99px;padding:2px 8px}
+
+/* Tablas */
+.tblw,.cmpwrap{border:1px solid var(--line)!important;border-radius:12px!important;background:var(--surface)}
+.tblw table,.cmp,.clima table{font-size:.86rem}
+.tblw th,.cmp th,.clima th{background:var(--soft2)!important;color:var(--muted)!important;font-weight:500!important;font-size:.72rem!important;letter-spacing:.06em!important;text-transform:uppercase!important;padding:10px 12px!important}
+.tblw td,.cmp td{padding:9px 12px!important;border-top:1px solid var(--line)}
+.tblw tbody tr:hover td{background:var(--soft2)}
+.ctab .ch{font-size:.72rem!important;letter-spacing:.06em!important;text-transform:uppercase!important;color:var(--muted)!important}
+.ctab .cr b,.ctab .cr>span:not(:first-child){font-family:var(--body)!important;font-size:.86rem!important}
+.ctab .cr.tot{border-top:2px solid var(--ink)}
+
+/* Barras de avance */
+.meter{height:8px;border-radius:99px!important;background:var(--soft)!important;border:0!important}
+.meter i{border-radius:99px}
+.meter.f i,.chart .bv,.leyenda i.bv{background:var(--navy);fill:var(--navy)}
+
+/* Pestañas */
+.segtabs{background:var(--soft)!important}
+
+/* Avisos */
+.toast,.dlv-aviso{background:#1f2328!important;color:#fff!important;border-radius:12px!important;padding:12px 16px!important;box-shadow:0 10px 30px rgba(0,0,0,.18)!important}
+.note{background:var(--warn-bg);color:var(--ink);border-color:transparent}
+.confirm{background:var(--bad-bg);border-color:transparent}
+
+/* Barra lateral: blanca, pegada al borde, activo en gris (como el mockup) */
+.side{top:0;bottom:0;left:0;width:248px;border-radius:0;border-width:0 1px 0 0;box-shadow:none;padding:22px 14px 14px}
+.side .sb-brand{padding:0 8px 14px}
+.side .sb-logo{background:#5f6670;color:#fff;font-family:var(--brand);font-weight:500;font-size:1.25rem;border-radius:8px;width:36px;height:36px}
+.side .sb-name b{font-family:var(--brand);font-weight:500;font-size:1.05rem;letter-spacing:.01em}
+.side .sb-h{font-size:.7rem!important;letter-spacing:.1em!important;text-transform:uppercase;padding:14px 10px 6px}
+.side a.sb-it{font-weight:400;font-size:.95rem;color:var(--muted);padding:9px 10px}
+.side a.sb-it:hover{color:var(--ink)}
+.side a.sb-it[aria-current="page"]{background:var(--soft);color:var(--ink);font-weight:600;box-shadow:none}
+@media (min-width:1024px){
+  body.con-side{padding-left:calc(248px + 36px)!important;padding-right:36px!important}
+  body.con-side .dock{left:248px}
+  body.con-side .top .logo span{font-family:var(--display);font-weight:600;font-size:2rem;letter-spacing:.005em}
+}
+@media (max-width:1023.98px){.top .logo b{font-family:var(--brand)!important;font-weight:500!important;background:#5f6670!important}}
+.dock{border-top-color:var(--line)}
+.dock .in{max-width:1180px}
+.pfoot{font-family:var(--body)}
+
+/* Inicio (portal) */
+.hello h1{font-size:2.2rem!important}
+.hoy{padding:16px 18px!important}
+.hoy .code{font-family:var(--body);font-size:.8rem;color:var(--muted)}
+.obra-chip{border-radius:99px;background:var(--surface);border-color:#dcdcd8;font-weight:500;padding:8px 14px 8px 12px}
+.obra-chip small{font-family:var(--body);font-size:.76rem}
+.obra-chip:hover{border-color:var(--ink)}
+.cat-h .code{font-family:var(--body);background:var(--soft);border-radius:99px;padding:1px 8px;font-size:.76rem}
+.portal .grid{gap:12px}
+.card{padding:16px!important;gap:4px 14px}
+.card .ic{background:var(--soft);color:var(--ink);border-radius:12px}
+.card .tx b{font-size:1.02rem}
+.badge.beta{background:var(--warn-bg);color:var(--warn)}
+
+/* Tablero: semáforo con punto y pastilla, sin franja lateral */
+.tcard,.obracard.s-ok,.obracard.s-aviso,.obracard.s-mal,.tcard.s-aviso,.tcard.s-mal{border-left:1px solid var(--line)!important}
+.tcard{padding:16px 18px!important;gap:10px!important}
+.th b{font-family:var(--display);font-weight:600;font-size:1.15rem}
+.bar3{grid-template-columns:84px minmax(0,1fr) 52px;font-size:.84rem}
+.chartwrap .ax,.chart .ax{font-family:var(--body)}
+.chartwrap .lbl{font-family:var(--body)}
+
+/* Facturas SRI y compras */
+.fac{padding:16px 18px!important}
+.fac.abierta{border-color:var(--navy)!important}
+.fh .tt{font-family:var(--display);font-weight:600;font-size:1.35rem}
+.fh .pr{font-weight:600}
+.fac.mat.revisar{border-left:1px solid var(--line)!important}
+.clave{font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.lnk{color:var(--navy)}
+
+/* Reporte diario y listas */
+.rep{padding:14px 16px!important}
+.rep .n{font-family:var(--display)!important;font-weight:600!important;font-size:1.3rem!important;color:var(--muted)!important}
+.rep.gs .fe{font-family:var(--display);font-weight:600}
+.r,.chk,.bimrow,.asisdia,.foto,.acum{background:var(--soft2)!important;border-color:var(--line)!important}
+.plazo{border-radius:12px}
+/* Indicadores sueltos: sin la tarjeta de fondo, cada uno ya es tarjeta */
+.obracard:has(>.kpis:only-child){background:transparent!important;border:0!important;padding:0!important}
+
+/* Estado de pago, compras, personal, marcación, armado y hormigón */
+.capt{font-family:var(--display)!important;font-weight:600!important;font-size:1.15rem!important;text-transform:none!important;letter-spacing:.005em!important;color:var(--ink)!important;border-bottom:1px solid var(--line)!important}
+.pl small,.tres small,.hx span{font-size:.78rem!important;text-transform:none!important;letter-spacing:0!important;font-weight:500!important;color:var(--muted)}
+.tblx th,.semana th{background:var(--soft2)!important;color:var(--muted)!important;font-size:.72rem!important;letter-spacing:.06em!important;text-transform:uppercase!important;font-weight:500!important;padding:10px 12px!important}
+.tblx td{padding:8px 12px}
+.ini{background:var(--soft)!important;color:var(--ink)!important;font-family:var(--display);font-weight:600}
+.ar-it{background:var(--surface)!important;border-radius:12px!important}
+.arow.sel,.arow:hover{background:var(--soft2)}

@@ -1,5 +1,5 @@
 /* Personal: asistencia diaria con botones grandes para el celular, ficha del trabajador y roles de pago */
-.wrap{max-width:900px}
+.wrap{max-width:1080px}
 .segtabs.tres{grid-template-columns:repeat(3,1fr)}
 .alertbar.mal{border-color:var(--bad);background:var(--bad-bg)}
 .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
