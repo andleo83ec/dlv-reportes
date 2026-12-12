@@ -26,7 +26,7 @@ let fDesde = "", fHasta = "";
 let rNom = null;   // asignación en edición: { id, texto, q, recurso, factor, soloProv, nuevo, nGrupo, nDesc, nUni }
 let cat = null, catCargando = false, catFallo = false, catPrecios = null, cF = { clase: "", sub: "", grupo: "" };   // catálogo de materiales (cat_recurso) y precios reales
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
-let rObra = "", rVer = "revisar", rBus = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
+let rObra = "", rVer = "revisar", rBus = "", rProv = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
 let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "";
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obraNom = (id) => (obras.find((o) => o.id === id) || {}).nombre || "";
@@ -201,11 +201,16 @@ function htmlRubros() {
   const conFact = obras.filter((o) => facts.some((f) => f.obra_id === o.id && f.estado === "procesada"));
   if (!conFact.length) return `<div class="empty"><b>Todavía no hay facturas asignadas a una obra.</b><span>Asigna las facturas en «Por asignar» y aquí se reparten sus materiales por rubro.</span></div>`;
   if (!rObra || !conFact.some((o) => o.id === rObra)) rObra = conFact[0].id;
+  // proveedores con facturas en esta obra, para la lista desplegable
+  const pv = {}; facts.forEach((f) => { if (f.obra_id === rObra && f.estado === "procesada") pv[f.ruc_emisor] = f.razon_social || f.ruc_emisor; });
+  const provOps = Object.entries(pv).sort((a, b) => a[1].localeCompare(b[1], "es"));
+  if (rProv && !pv[rProv]) rProv = "";
   const cab = `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, proveedor…" value="${esc(rBus)}"></label>
     <label class="fld"><span>Obra</span><select id="rObra">${conFact.map((o) => `<option value="${esc(o.id)}"${rObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
+    <label class="fld"><span>Proveedor</span><select id="rProv"><option value="">Todos (${provOps.length})</option>${provOps.map(([r, n]) => `<option value="${esc(r)}"${rProv === r ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
     <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option><option value="precios"${rVer === "precios" ? " selected" : ""}>Precios por material</option><option value="catalogo"${rVer === "catalogo" ? " selected" : ""}>Catálogo de materiales</option></select></label>${filtroFechas()}</div>`;
   if (rError) return cab + `<div class="empty"><span>${esc(rError)}</span></div>`;
-  const todo = rLineas[rObra], lin = todo && todo.filter((x) => enRango(x.f));
+  const todo = rLineas[rObra], lin = todo && todo.filter((x) => enRango(x.f) && (!rProv || x.f.ruc_emisor === rProv));
   if (!lin) { if (!rCargando) setTimeout(() => cargarRubros(rObra), 0); return cab + `<div class="empty"><span>Cargando materiales…</span></div>`; }
   const rs = rRubros[rObra] || [], pend = lin.filter(porRevisar), tot = lin.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
   const kp = `<section class="obracard"><div class="kpis"><div><small>Materiales</small><b>${lin.length}</b></div><div><small>Por revisar</small><b class="${pend.length ? "rojo" : ""}">${pend.length}</b></div>
@@ -247,7 +252,7 @@ function renderKeep() { const el = $(".tblw.xl"), st = el ? el.scrollTop : 0, sl
 function filasTabla(lin) {
   const q = rBus.trim().toLowerCase(), rs = rRubros[rObra] || [], cod = (x) => ((rs.find((r) => r.id === x.rubro_id) || {}).codigo || "~");
   const val = { fecha: (x) => String(x.f.fecha_emision), prov: (x) => String(x.f.razon_social || ""), fac: (x) => String(x.f.numero || ""), mat: (x) => x.material || x.descripcion, cant: (x) => num(x.cantidad), sub: (x) => num(x.subtotal), rubro: (x) => cod(x) }[rOrd.k];
-  return lin.filter((x) => enRango(x.f) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.material, x.codigo, x.codigo_aux, x.detalle, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
+  return lin.filter((x) => enRango(x.f) && (!rProv || x.f.ruc_emisor === rProv) && (!rSolo || porRevisar(x)) && (!q || [x.descripcion, x.material, x.codigo, x.codigo_aux, x.detalle, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q))))
     .sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "es", { numeric: true })) * rOrd.d; });
 }
 function htmlTabla(lin) {
@@ -498,7 +503,8 @@ document.addEventListener("change", (e) => {
   if (t.id === "fMes") { fMes = t.value; render(); return; }
   if (t.id === "fObra") { fObra = t.value; render(); return; }
   if (t.id === "fDesde" || t.id === "fHasta") { if (t.id === "fDesde") fDesde = t.value; else fHasta = t.value; if (t.value) fMes = ""; rSel = new Set(); render(); return; }
-  if (t.id === "rObra") { rObra = t.value; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
+  if (t.id === "rObra") { rObra = t.value; rProv = ""; rError = ""; rSel = new Set(); rMasivo = ""; render(); return; }
+  if (t.id === "rProv") { rProv = t.value; rSel = new Set(); render(); return; }
   if (t.dataset.uni) return guardarUnidad(t);
   if (t.dataset.cdesc || t.dataset.cuni || t.dataset.cpre) return guardarCat(t);
   if (t.id === "cFClase") { cF = { clase: t.value, sub: "", grupo: "" }; render(); return; }
