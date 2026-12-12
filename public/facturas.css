@@ -46,7 +46,7 @@
 .segtabs.cinco button{font-size:.78rem;padding:10px 2px;min-width:0;overflow-wrap:anywhere}
 .rojo{color:var(--bad)}
 .pill.rojo,.chip.rojo{background:var(--bad-bg);color:var(--bad);border-color:transparent}
-.fac.mat.revisar{border-color:var(--bad);border-left-width:4px}
+.fac.mat.revisar{border-left:3px solid var(--muted)}
 .fac.mat .fh .pr{font-size:.92rem}
 .fac.mat .fh .tt{font-size:1.05rem}
 .fac.mat select{max-width:100%}
@@ -61,7 +61,7 @@
 .tblw.xl td.ds{white-space:normal;min-width:220px;text-align:left}
 .tblw.xl td:nth-child(2),.tblw.xl td:nth-child(3),.tblw.xl th:nth-child(2),.tblw.xl th:nth-child(3){text-align:left}
 .tblw.xl td select{max-width:260px;font-size:.78rem;padding:4px 6px}
-.tblw.xl tr.rev td{background:var(--bad-bg)}
+.tblw.xl tr.rev td:first-child{box-shadow:inset 3px 0 0 var(--muted)}
 .thb{border:0;background:none;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;padding:0}
 
 /* Nombre propio del material (equivalencias por proveedor) */
@@ -70,7 +70,7 @@
 .nombox{display:flex;flex-direction:column;gap:8px;border:1px dashed var(--line);border-radius:var(--rs);padding:10px;background:var(--bg)}
 
 .tblw.xl td input.uin{width:86px;font-size:.78rem;padding:4px 6px}
-.tblw.xl td input.uin.falta{border-color:var(--bad)}
+.tblw.xl td input.uin.falta,.clgrid input.uin.falta{border-style:dashed}
 .tblw.xl table{min-width:1080px}
 
 .tblw.xl td.nf{font-variant-numeric:tabular-nums;text-align:left}
@@ -85,6 +85,29 @@
 .cres button.on{background:var(--bg);box-shadow:inset 3px 0 0 #4d4d4d;font-weight:600}
 .cres button small{display:block;color:var(--muted);font-size:.7rem;font-weight:400}
 .cres .vac{padding:9px;color:var(--muted);font-size:.8rem}
-.uav{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:9px;background:var(--bad-bg);color:var(--bad,#a33);font-size:.68rem}
+.uav{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:9px;background:var(--soft,#eee);color:var(--muted);font-size:.68rem}
 .tblw.xl td input.cin{width:100%;min-width:260px;font-size:.78rem;padding:4px 6px}
 .tblw.xl td.ds small.ccod{font-size:.66rem}
+
+/* Materiales por rubro: tres trabajos (clasificar, consultar, catálogo) */
+.rtabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.rtabs button{border:0;background:none;font:inherit;font-weight:600;color:var(--muted);padding:8px 0 9px;margin-bottom:-1px;border-bottom:2px solid transparent;cursor:pointer}
+.rtabs button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.rsub{display:flex;gap:6px}
+.rsub button{border:1px solid var(--line);background:none;font:inherit;font-size:.82rem;color:var(--muted);padding:5px 11px;border-radius:99px;cursor:pointer}
+.rsub button.on{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.filtros.uno{grid-template-columns:minmax(0,1fr)}
+.rfechas>summary{cursor:pointer;font-size:.82rem;color:var(--muted);padding:2px 0}
+.rfechas[open]>summary{margin-bottom:6px}
+.fac.clas{gap:10px}
+.fac.clas.sinrubro{border-left:3px solid var(--bad)}
+.fac.clas .fh .pr{font-size:.95rem;font-weight:600}
+.fac.clas .fh .tt{font-size:1.05rem}
+.clgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.7fr);gap:8px 10px;align-items:end}
+.clgrid .rb{grid-column:1/-1}
+.clgrid select,.clgrid input.uin{width:100%;max-width:100%}
+.clgrid .pick{width:100%;text-align:left;white-space:normal;border-style:dashed}
+.clgrid .pick.listo{border-style:solid;font-weight:600}
+.clact{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.fac.clas .nombox{margin-top:2px}
+@media (min-width:760px){.clgrid{grid-template-columns:minmax(0,1.2fr) minmax(0,.5fr) minmax(0,1.6fr)}.clgrid .rb{grid-column:auto}}

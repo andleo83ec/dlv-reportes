@@ -27,7 +27,7 @@ let rNom = null;   // asignación en edición: { id, texto, q, recurso, factor, 
 let cat = null, catCargando = false, catFallo = false, catPrecios = null, cF = { clase: "", sub: "", grupo: "" };   // catálogo de materiales (cat_recurso) y precios reales
 let tab = "asignar", sel = {}, abierto = null, fMes = "", fObra = "", fBus = "", conc = null, trabajando = false;
 let rObra = "", rVer = "revisar", rBus = "", rProv = "", rRubros = {}, rLineas = {}, rCargando = false, rError = "";
-let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "";
+let rSel = new Set(), rOrd = { k: "fecha", d: -1 }, rSolo = false, rIgual = true, rMasivo = "", rEdit = false;
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obraNom = (id) => (obras.find((o) => o.id === id) || {}).nombre || "";
 const signo = (f) => (f.cod_doc === "04" ? -1 : 1); // la nota de crédito resta
@@ -197,45 +197,71 @@ function opcionesRubro(obra, actual) {
   rs.forEach((r) => { const c = r.capitulo || "Sin capítulo"; let g = caps.find((x) => x.c === c); if (!g) caps.push(g = { c, rs: [] }); g.rs.push(r); });
   return `<option value="">Sin rubro</option>` + caps.map((g) => `<optgroup label="${esc(g.c)}">${g.rs.map((r) => `<option value="${esc(r.id)}"${r.id === actual ? " selected" : ""}>${esc(rubroTxt(r))}</option>`).join("")}</optgroup>`).join("");
 }
+// Materiales por rubro en tres trabajos: clasificar lo pendiente, consultar lo cargado y mantener el catálogo
+const RMODO = { revisar: "clasificar", tabla: "consultar", resumen: "consultar", catalogo: "catalogo", precios: "catalogo" };
+function gruposRevisar(lin) {
+  const g = new Map();
+  lin.forEach((x) => { if (!porRevisar(x)) return; const k = x.f.ruc_emisor + "|" + x.descripcion.trim().toUpperCase(); let o = g.get(k); if (!o) g.set(k, (o = { rep: x, n: 0, s: 0 })); o.n++; o.s += signo(x.f) * num(x.subtotal); });
+  return [...g.values()].sort((a, b) => Math.abs(b.s) - Math.abs(a.s));
+}
 function htmlRubros() {
+  if (rVer === "todos") rVer = "revisar";
   const conFact = obras.filter((o) => facts.some((f) => f.obra_id === o.id && f.estado === "procesada"));
   if (!conFact.length) return `<div class="empty"><b>Todavía no hay facturas asignadas a una obra.</b><span>Asigna las facturas en «Por asignar» y aquí se reparten sus materiales por rubro.</span></div>`;
   if (!rObra || !conFact.some((o) => o.id === rObra)) rObra = conFact[0].id;
+  const modo = RMODO[rVer] || "clasificar";
+  const todo = rLineas[rObra], nPend = todo ? gruposRevisar(todo).length : null;
+  const tb = (v, m, t) => `<button type="button" role="tab" aria-selected="${modo === m}" class="${modo === m ? "on" : ""}" data-rver="${v}">${t}</button>`;
+  const tabs = `<div class="rtabs" role="tablist">${tb("revisar", "clasificar", "Clasificar" + (nPend === null ? "" : " (" + nPend + ")"))}${tb("tabla", "consultar", "Consultar")}${tb("catalogo", "catalogo", "Catálogo")}</div>`;
+  const sub = (ops) => `<div class="rsub">${ops.map(([v, t]) => `<button type="button" class="${rVer === v ? "on" : ""}" data-rver="${v}">${t}</button>`).join("")}</div>`;
+  if (modo === "catalogo") {
+    return tabs + `<div class="filtros uno"><label class="fld"><span>Buscar en el catálogo</span><input id="rBus" type="search" placeholder="Código o descripción" value="${esc(rBus)}"></label></div>`
+      + sub([["catalogo", "Materiales"], ["precios", "Precios de compra"]]) + (rVer === "precios" ? htmlPrecios() : htmlCatalogo());
+  }
   // proveedores con facturas en esta obra, para la lista desplegable
   const pv = {}; facts.forEach((f) => { if (f.obra_id === rObra && f.estado === "procesada") pv[f.ruc_emisor] = f.razon_social || f.ruc_emisor; });
   const provOps = Object.entries(pv).sort((a, b) => a[1].localeCompare(b[1], "es"));
   if (rProv && !pv[rProv]) rProv = "";
-  const cab = `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, proveedor…" value="${esc(rBus)}"></label>
+  const cab = tabs + `<div class="filtros"><label class="fld"><span>Buscar material</span><input id="rBus" type="search" placeholder="Varilla, cemento, código…" value="${esc(rBus)}"></label>
     <label class="fld"><span>Obra</span><select id="rObra">${conFact.map((o) => `<option value="${esc(o.id)}"${rObra === o.id ? " selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
-    <label class="fld"><span>Proveedor</span><select id="rProv"><option value="">Todos (${provOps.length})</option>${provOps.map(([r, n]) => `<option value="${esc(r)}"${rProv === r ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-    <label class="fld"><span>Ver</span><select id="rVer"><option value="revisar"${rVer === "revisar" ? " selected" : ""}>Por revisar</option><option value="todos"${rVer === "todos" ? " selected" : ""}>Todos</option><option value="tabla"${rVer === "tabla" ? " selected" : ""}>Tabla tipo Excel</option><option value="resumen"${rVer === "resumen" ? " selected" : ""}>Resumen por rubro</option><option value="precios"${rVer === "precios" ? " selected" : ""}>Precios por material</option><option value="catalogo"${rVer === "catalogo" ? " selected" : ""}>Catálogo de materiales</option></select></label>${filtroFechas()}</div>`;
+    <label class="fld"><span>Proveedor</span><select id="rProv"><option value="">Todos (${provOps.length})</option>${provOps.map(([r, n]) => `<option value="${esc(r)}"${rProv === r ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div>
+    <details class="rfechas"${fDesde || fHasta ? " open" : ""}><summary>Fechas${fDesde || fHasta ? ": " + [fDesde, fHasta].filter(Boolean).join(" a ") : ""}</summary><div class="filtros">${filtroFechas()}</div></details>`;
   if (rError) return cab + `<div class="empty"><span>${esc(rError)}</span></div>`;
-  const todo = rLineas[rObra], lin = todo && todo.filter((x) => enRango(x.f) && (!rProv || x.f.ruc_emisor === rProv));
+  const lin = todo && todo.filter((x) => enRango(x.f) && (!rProv || x.f.ruc_emisor === rProv));
   if (!lin) { if (!rCargando) setTimeout(() => cargarRubros(rObra), 0); return cab + `<div class="empty"><span>Cargando materiales…</span></div>`; }
-  const rs = rRubros[rObra] || [], pend = lin.filter(porRevisar), tot = lin.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
-  const kp = `<section class="obracard"><div class="kpis"><div><small>Materiales</small><b>${lin.length}</b></div><div><small>Por revisar</small><b class="${pend.length ? "rojo" : ""}">${pend.length}</b></div>
-    <div><small>Valor por revisar</small><b>${money(pend.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0))}</b></div><div><small>Total sin IVA</small><b>${money(tot)}</b></div></div>
-    ${rs.length ? "" : `<span class="code">Esta obra no tiene presupuesto cargado: carga los rubros en Estado de pago para poder clasificar.</span>`}</section>`;
-  if (rVer === "resumen") {
-    const g = {};
-    lin.forEach((x) => { const k = x.rubro_id || ""; (g[k] = g[k] || { n: 0, s: 0, rev: 0 }); g[k].n++; g[k].s += signo(x.f) * num(x.subtotal); if (porRevisar(x)) g[k].rev++; });
-    const filas = [...rs.filter((r) => g[r.id]).map((r) => [rubroTxt(r), g[r.id]]), ...(g[""] ? [["Sin rubro", g[""]]] : [])];
-    return cab + kp + `<div class="tblw"><table><thead><tr><th>Rubro</th><th>Materiales</th><th>Por revisar</th><th>Subtotal</th></tr></thead><tbody>${filas.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${v.n}</td><td>${v.rev ? `<span class="rojo">${v.rev}</span>` : "0"}</td><td>${money(v.s)}</td></tr>`).join("")}</tbody></table></div>`;
-  }
-  if (rVer === "tabla") return cab + kp + htmlTabla(lin);
-  if (rVer === "precios") return cab + htmlPrecios();
-  if (rVer === "catalogo") return cab + htmlCatalogo();
-  const q = rBus.trim().toLowerCase();
-  const lista = (rVer === "revisar" ? pend : lin).filter((x) => !q || [x.descripcion, x.material, x.codigo, x.detalle, x.f.razon_social, x.f.numero].some((v) => String(v || "").toLowerCase().includes(q)));
   if (!cat && lin.some((x) => x.recurso)) setTimeout(cargarCatalogo, 0);
-  return cab + kp + (rNom ? htmlNombrar() : "") + `<div class="list">${lista.slice(0, 200).map((x) => `<article class="fac mat${porRevisar(x) ? " revisar" : ""}">
-      <div class="fh"><span class="pr">${x.material ? esc(x.material) + " · " : ""}${esc(x.descripcion)}</span><b class="tt">${money(signo(x.f) * num(x.subtotal))}</b></div>
-      <div class="meta"><span>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })} × ${money(num(x.precio_unitario))}</span><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${esc(x.f.numero)}</span><span>${fmtF(x.f.fecha_emision)}</span>${codLinea(x) ? `<span class="ccod">${esc(codLinea(x))}</span>` : ""}${x.f.asignada_por === "asumida_por_carpeta" ? `<span class="chip rojo">Obra asumida</span>` : ""}</div>
-      ${x.rubro_nota ? `<div class="meta"><span class="${porRevisar(x) ? "rojo" : ""}">${esc(x.rubro_nota)}</span></div>` : ""}
-      ${esAdmin() ? `<div class="meta">${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span>` : `<span class="rojo">Sin material del catálogo</span>`}${avisoUnidad(x)}<button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button></div>` : ""}
-      <label class="fld"><span>Rubro</span>${selRubro(x)}</label>
-      ${porRevisar(x) && x.rubro_id ? `<div><button class="btn sm" type="button" data-okrubro="${esc(x.id)}">Está bien así</button></div>` : ""}</article>`).join("") || `<div class="empty"><b>${rVer === "revisar" ? "Nada por revisar." : "Sin materiales con ese filtro."}</b></div>`}</div>
-    ${lista.length > 200 ? `<span class="code">Se muestran 200 de ${lista.length}: usa el buscador para acotar.</span>` : ""}`;
+  const rs = rRubros[rObra] || [], sinPres = rs.length ? "" : `<span class="code">Esta obra no tiene presupuesto cargado: carga los rubros en Estado de pago para poder clasificar.</span>`;
+  if (modo === "consultar") {
+    const pend = lin.filter(porRevisar), tot = lin.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
+    const kp = `<section class="obracard"><div class="kpis"><div><small>Materiales</small><b>${lin.length}</b></div><div><small>Por revisar</small><b>${pend.length}</b></div>
+      <div><small>Valor por revisar</small><b>${money(pend.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0))}</b></div><div><small>Total sin IVA</small><b>${money(tot)}</b></div></div>${sinPres}</section>`;
+    const s2 = sub([["tabla", "Tabla"], ["resumen", "Resumen por rubro"]]);
+    if (rVer === "resumen") {
+      const g = {};
+      lin.forEach((x) => { const k = x.rubro_id || ""; (g[k] = g[k] || { n: 0, s: 0, rev: 0 }); g[k].n++; g[k].s += signo(x.f) * num(x.subtotal); if (porRevisar(x)) g[k].rev++; });
+      const filas = [...rs.filter((r) => g[r.id]).map((r) => [rubroTxt(r), g[r.id]]), ...(g[""] ? [["Sin rubro", g[""]]] : [])];
+      return cab + kp + s2 + `<div class="tblw"><table><thead><tr><th>Rubro</th><th>Materiales</th><th>Por revisar</th><th>Subtotal</th></tr></thead><tbody>${filas.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${v.n}</td><td>${v.rev || 0}</td><td>${money(v.s)}</td></tr>`).join("")}</tbody></table></div>`;
+    }
+    return cab + kp + s2 + htmlTabla(lin);
+  }
+  // Clasificar: un material a la vez (las líneas iguales del mismo proveedor van juntas), primero lo de más valor
+  const q = sinTilde(rBus).trim();
+  const grupos = gruposRevisar(lin).filter((g) => !q || [g.rep.descripcion, g.rep.material, g.rep.codigo, g.rep.detalle, g.rep.f.razon_social].some((v) => sinTilde(v).includes(q)));
+  const ver = grupos.slice(0, 60), valor = grupos.reduce((t, g) => t + g.s, 0), adm = esAdmin();
+  if (!grupos.length) return cab + `<div class="empty"><b>${q || rProv || fDesde || fHasta ? "Nada por clasificar con ese filtro." : "Todo clasificado en esta obra."}</b><span>En «Consultar» puedes ver y corregir lo ya clasificado.</span></div>`;
+  return cab + `<div class="totline"><span>${grupos.length} ${grupos.length === 1 ? "material" : "materiales"} por clasificar</span><b>${money(valor)}</b><span>sin IVA</span></div>${sinPres}
+    <div class="list">${ver.map((g) => { const x = g.rep, abierto = rNom && String(rNom.id) === String(x.id); return `<article class="fac clas${x.rubro_id ? "" : " sinrubro"}">
+      <div class="fh"><span class="pr">${esc(x.descripcion)}</span><b class="tt">${money(g.s)}</b></div>
+      <div class="meta"><span>${esc(x.f.razon_social || x.f.ruc_emisor)}</span><span>${g.n === 1 ? "1 línea" : g.n + " líneas iguales"}</span>${codLinea(x) ? `<span>${esc(codLinea(x))}</span>` : ""}</div>
+      <div class="clgrid">
+        <div class="fld"><span>Material del catálogo</span>${adm ? `<button type="button" class="btn sm pick${x.recurso ? " listo" : ""}" data-nombrar="${esc(x.id)}">${x.recurso ? esc(x.material || x.recurso) : "Elegir del catálogo"}</button>` : `<span>${esc(x.material || "Sin asignar")}</span>`}${avisoUnidad(x)}</div>
+        <label class="fld"><span>Unidad de la factura</span>${adm ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="u, kg, m3…" list="uniLista" autocapitalize="off">` : `<span>${esc(x.unidad || "—")}</span>`}</label>
+        <label class="fld rb"><span>Rubro${x.rubro_id ? " sugerido" : ""}</span>${selRubro(x)}</label>
+      </div>
+      ${x.rubro_id ? `<div class="clact"><button class="btn sm primary" type="button" data-okrubro="${esc(x.id)}">Confirmar rubro${g.n > 1 ? " en las " + g.n : ""}</button><span class="code">O elige otro rubro en la lista: se guarda al elegir.</span></div>` : `<span class="code">Sin rubro: elige uno en la lista y se guarda.</span>`}
+      ${abierto ? htmlNombrar() : ""}</article>`; }).join("")}</div>
+    <datalist id="uniLista">${["u", "kg", "m", "m2", "m3", "saco", "gal", "l", "varilla 12 m", "rollo", "caja", "día", "mes", "viaje", "global"].map((u) => `<option value="${u}">`).join("")}</datalist>
+    ${grupos.length > ver.length ? `<span class="code">Se muestran los 60 de más valor de ${grupos.length}. Al confirmar, aparecen los siguientes.</span>` : ""}`;
 }
 
 // La lista completa de rubros se llena recién al tocar el selector: con cientos de filas la pantalla sigue liviana
@@ -259,17 +285,19 @@ function htmlTabla(lin) {
   if (!cat && lin.some((x) => x.recurso)) setTimeout(cargarCatalogo, 0);
   const lista = filasTabla(lin), ver = lista.slice(0, 400), th = (k, t) => `<th><button type="button" class="thb" data-rord="${k}">${t}${rOrd.k === k ? (rOrd.d > 0 ? " ▲" : " ▼") : ""}</button></th>`;
   const tot = lista.reduce((t, x) => t + signo(x.f) * num(x.subtotal), 0);
+  const ed = rEdit && esAdmin(), rb = (x) => { const r = (rRubros[rObra] || []).find((k) => k.id === x.rubro_id); return r ? esc(rubroTxt(r)) : "Sin rubro"; };
   return `<div class="xlbar">
       <label class="chk"><input type="checkbox" id="rSolo"${rSolo ? " checked" : ""}>Solo por revisar</label>
-      <label class="chk"><input type="checkbox" id="rIgual"${rIgual ? " checked" : ""}>Al cambiar uno, cambiar todos los de igual descripción</label>
+      ${esAdmin() ? `<label class="chk"><input type="checkbox" id="rEdit"${rEdit ? " checked" : ""}>Editar en la tabla</label>` : ""}
+      ${ed ? `<label class="chk"><input type="checkbox" id="rIgual"${rIgual ? " checked" : ""}>Al cambiar uno, cambiar todos los de igual descripción</label>` : ""}
       <button class="btn sm" type="button" data-act="rcsv">Descargar para Excel</button></div>
-    <div class="xlbar"><span class="code" id="rCnt">${rSel.size} seleccionados</span><select id="rMasivo"><option value="">Elegir rubro…</option>${opcionesRubro(rObra, rMasivo).replace('<option value="">Sin rubro</option>', '<option value="_sin">Sin rubro</option>')}</select>
+    <div class="xlbar"${ed ? "" : " hidden"}><span class="code" id="rCnt">${rSel.size} seleccionados</span><select id="rMasivo"><option value="">Elegir rubro…</option>${opcionesRubro(rObra, rMasivo).replace('<option value="">Sin rubro</option>', '<option value="_sin">Sin rubro</option>')}</select>
       <button class="btn sm primary" type="button" id="rBtnAsig" data-act="rasignar"${rSel.size ? "" : " disabled"}>Asignar a los seleccionados</button></div>
-    ${rNom ? htmlNombrar() : ""}
+    ${rNom && ed ? htmlNombrar() : ""}
     <div class="totline"><span>${lista.length} materiales</span><b>${money(tot)}</b><span>sin IVA</span></div>
-    <div class="tblw xl"><table><thead><tr><th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("fac", "N.° factura")}${th("mat", "Material")}${th("cant", "Cant.")}<th>Unidad</th><th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
-    <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}"><td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td><td>${fmtF(x.f.fecha_emision)}</td><td>${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td><td class="nf">${esc(x.f.numero || "")}</td>
-      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span> ` : ""}${esc(x.descripcion)}</small>` : esc(x.descripcion)}${codLinea(x) ? `<small class="ccod">${esc(codLinea(x))}</small>` : ""}${avisoUnidad(x)}${esAdmin() ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${esAdmin() ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${selRubro(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
+    <div class="tblw xl"><table><thead><tr>${ed ? `<th><input type="checkbox" data-rtodos="1" aria-label="Seleccionar todos"${ver.length && ver.every((x) => rSel.has(x.id)) ? " checked" : ""}></th>` : ""}${th("fecha", "Fecha")}${th("prov", "Proveedor")}${th("fac", "N.° factura")}${th("mat", "Material")}${th("cant", "Cant.")}<th>Unidad</th><th>P. unit.</th>${th("sub", "Subtotal")}${th("rubro", "Rubro")}</tr></thead>
+    <tbody>${ver.map((x) => `<tr class="${porRevisar(x) ? "rev" : ""}">${ed ? `<td><input type="checkbox" data-rchk="${esc(x.id)}"${rSel.has(x.id) ? " checked" : ""}></td>` : ""}<td>${fmtF(x.f.fecha_emision)}</td><td>${esc(String(x.f.razon_social || x.f.ruc_emisor).slice(0, 22))}</td><td class="nf">${esc(x.f.numero || "")}</td>
+      <td class="ds" title="${esc(x.rubro_nota || "")}">${x.material ? `<b>${esc(x.material)}</b><small>${x.recurso ? `<span class="ccod">${esc(x.recurso)}</span> ` : ""}${esc(x.descripcion)}</small>` : esc(x.descripcion)}${codLinea(x) ? `<small class="ccod">${esc(codLinea(x))}</small>` : ""}${avisoUnidad(x)}${ed ? ` <button type="button" class="thb nom" data-nombrar="${esc(x.id)}">${x.recurso ? "cambiar material" : "asignar material"}</button>` : ""}</td><td>${num(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 })}</td><td>${ed ? `<input class="uin${x.unidad ? "" : " falta"}" type="text" data-uni="${esc(x.id)}" value="${esc(x.unidad || "")}" placeholder="unidad" list="uniLista" autocapitalize="off">` : esc(x.unidad || "—")}</td><td>${money(num(x.precio_unitario))}</td><td>${money(signo(x.f) * num(x.subtotal))}</td><td>${ed ? selRubro(x) : rb(x)}</td></tr>`).join("") || `<tr><td colspan="10">Sin materiales con ese filtro.</td></tr>`}</tbody></table></div>
     <datalist id="uniLista">${["u", "kg", "m", "m2", "m3", "saco", "gal", "l", "varilla 12 m", "rollo", "caja", "día", "mes", "viaje", "global"].map((u) => `<option value="${u}">`).join("")}</datalist>
     ${lista.length > 400 ? `<span class="code">Se muestran 400 de ${lista.length}: usa el buscador o «Solo por revisar» para acotar. La asignación a iguales sí alcanza a todos.</span>` : ""}`;
 }
@@ -434,6 +462,8 @@ function descargarCsv() {
 }
 async function guardarRubro(id, rubroId) {
   const x = (rLineas[rObra] || []).find((l) => String(l.id) === String(id)); if (!x) return;
+  // En Clasificar el cambio alcanza a las líneas por revisar del mismo proveedor con igual descripción (las que muestra la tarjeta)
+  if (rVer === "revisar") { const d = x.descripcion.trim().toUpperCase(); return guardarRubros((rLineas[rObra] || []).filter((l) => porRevisar(l) && l.f.ruc_emisor === x.f.ruc_emisor && l.descripcion.trim().toUpperCase() === d).map((l) => l.id), rubroId); }
   if (rVer === "tabla" && rIgual) { const d = x.descripcion.trim().toUpperCase(); return guardarRubros((rLineas[rObra] || []).filter((l) => l.descripcion.trim().toUpperCase() === d).map((l) => l.id), rubroId); }
   const patch = { rubro_id: rubroId || null, rubro_confianza: rubroId ? "alta" : "sin_rubro", rubro_nota: "Revisado por " + ((perfil && perfil.nombre) || user.email) };
   const { error } = await sb.from("facturas_proveedor_detalle").update(patch).eq("id", x.id);
@@ -521,7 +551,7 @@ document.addEventListener("change", (e) => {
   if (t.id === "rMasivo") { rMasivo = t.value; return; }
   if (t.dataset.rchk) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === t.dataset.rchk); if (x) { t.checked ? rSel.add(x.id) : rSel.delete(x.id); $("#rCnt").textContent = rSel.size + " seleccionados"; $("#rBtnAsig").disabled = !rSel.size; } return; }
   if (t.dataset.rtodos) { filasTabla(rLineas[rObra] || []).slice(0, 400).forEach((x) => (t.checked ? rSel.add(x.id) : rSel.delete(x.id))); renderKeep(); return; }
-  if (t.id === "rVer") { rVer = t.value; render(); return; }
+  if (t.id === "rEdit") { rEdit = t.checked; rNom = null; rSel = new Set(); renderKeep(); return; }
   if (t.dataset.rubro) { guardarRubro(t.dataset.rubro, t.value); return; }
   if (t.dataset.sobra) { sel[t.dataset.sobra].obra = t.value; return; }
   if (t.dataset.scat) { sel[t.dataset.scat].cat = t.value; return; }
@@ -533,7 +563,8 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.ver) return verDetalle(b.dataset.ver);
   if (b.dataset.rord) { rOrd = { k: b.dataset.rord, d: rOrd.k === b.dataset.rord ? -rOrd.d : 1 }; renderKeep(); return; }
   if (b.dataset.act === "rcsv") return descargarCsv();
-  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; rNom = { id: x.id, texto: x.descripcion.trim(), q: "", fClase: "", fSub: "", fGrupo: "", recurso: x.recurso || "", factor: x.factor || "", soloProv: true, nuevo: false, nGrupo: "", nDesc: x.descripcion.trim(), nUni: x.unidad || "" }; const ya = cat && x.recurso && cat.por[x.recurso]; if (ya) { rNom.fClase = ya.clase; rNom.fSub = ya.sub; rNom.fGrupo = ya.grupo; } cargarCatalogo(); render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.rver) { if (RMODO[b.dataset.rver] !== RMODO[rVer]) rBus = ""; rVer = b.dataset.rver; rNom = null; rSel = new Set(); render(); return; }
+  if (b.dataset.nombrar) { const x = (rLineas[rObra] || []).find((l) => String(l.id) === b.dataset.nombrar); if (!x) return; rNom = { id: x.id, texto: x.descripcion.trim(), q: "", fClase: "", fSub: "", fGrupo: "", recurso: x.recurso || "", factor: x.factor || "", soloProv: true, nuevo: false, nGrupo: "", nDesc: x.descripcion.trim(), nUni: x.unidad || "" }; const ya = cat && x.recurso && cat.por[x.recurso]; if (ya) { rNom.fClase = ya.clase; rNom.fSub = ya.sub; rNom.fGrupo = ya.grupo; } cargarCatalogo(); if (rVer === "revisar") renderKeep(); else { render(); window.scrollTo(0, 0); } return; }
   if (b.dataset.act === "nomNo") { rNom = null; renderKeep(); return; }
   if (b.dataset.act === "nomOk") return guardarAsignacion();
   if (b.dataset.act === "nomNuevo" && rNom) { rNom.nuevo = !rNom.nuevo; if (rNom.nuevo && !rNom.nGrupo) rNom.nGrupo = rNom.fGrupo; renderKeep(); return; }
