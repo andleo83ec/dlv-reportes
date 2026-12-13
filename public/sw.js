@@ -2,7 +2,7 @@
 //  · abre rápido y funciona con mala señal: primero intenta la red y, si no hay, muestra lo último guardado;
 //  · guarda lo último que se leyó de la base para consultarlo sin conexión (no permite guardar cambios sin red);
 //  · muestra los avisos (notificaciones) y al tocarlos abre la pantalla que corresponde.
-const APP = "dlv-app-v1", DATOS = "dlv-datos-v1", LIBS = "dlv-libs-v1";
+const APP = "dlv-app-v2", DATOS = "dlv-datos-v1", LIBS = "dlv-libs-v1";
 const ESPERA_RED = 6000;
 
 self.addEventListener("install", (e) => {

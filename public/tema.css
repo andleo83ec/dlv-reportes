@@ -285,3 +285,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 
 .ini{background:var(--soft)!important;color:var(--ink)!important;font-family:var(--display);font-weight:600}
 .ar-it{background:var(--surface)!important;border-radius:12px!important}
 .arow.sel,.arow:hover{background:var(--soft2)}
+
+/* Logo en la pantalla de ingreso: cuadro gris con la D, igual que la barra lateral */
+.login .logo b{font-family:var(--brand);font-weight:500;font-size:1.15rem;letter-spacing:.02em;border:0;background:#5f6670;color:#fff;border-radius:8px;padding:6px 9px;line-height:1}
+.login{padding:28px!important;gap:16px!important}

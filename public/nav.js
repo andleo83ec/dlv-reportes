@@ -3,6 +3,14 @@
 // Solo aparece con la sesión iniciada (cuando la página muestra su encabezado #top).
 (function () {
   if (window.__dlvNav) return; window.__dlvNav = true;
+  // Tema: claro por defecto (el del estilo DLV); oscuro solo si la persona lo elige con el botón de la luna.
+  function ponerTema(t) {
+    document.documentElement.dataset.theme = t;
+    const m = document.querySelectorAll('meta[name="theme-color"]');
+    m.forEach((x) => { x.removeAttribute("media"); x.setAttribute("content", t === "dark" ? "#141517" : "#f3f3f1"); });
+  }
+  let temaDLV = "light"; try { temaDLV = localStorage.getItem("dlv-tema") === "dark" ? "dark" : "light"; } catch (_) {}
+  ponerTema(temaDLV);
   const I = {
     inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
     tablero: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -45,7 +53,7 @@
     side.innerHTML = `<div class="sb-brand"><span class="sb-logo">D</span><span class="sb-name"><b>DLV Construcciones</b><small>Plataforma de obra</small></span></div>` +
       GRUPOS.map((g) => `<nav class="sb-grp">${g.h ? `<div class="sb-h">${g.h}</div>` : ""}${g.it.map(([href, t, ic, adm]) =>
         `<a class="sb-it" href="${href}"${adm ? ' data-admin="1"' : ""}${href === actual ? ' aria-current="page"' : ""}>${svg(ic)}<span>${t}</span></a>`).join("")}</nav>`).join("") +
-      `<div class="sb-foot"><span class="sb-av" id="sbAv">·</span><span class="sb-who"><b id="sbNom">&nbsp;</b><small id="sbRol"></small></span><button class="sb-out" id="sbAvisos" type="button" title="Avisos en este teléfono" aria-label="Avisos en este teléfono">${svg("campana")}</button><button class="sb-out" id="sbOut" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">${svg("salir")}</button></div>`;
+      `<div class="sb-foot"><span class="sb-av" id="sbAv">·</span><span class="sb-who"><b id="sbNom">&nbsp;</b><small id="sbRol"></small></span><button class="sb-out" id="sbTema" type="button" title="Cambiar claro / oscuro" aria-label="Cambiar entre modo claro y oscuro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button class="sb-out" id="sbAvisos" type="button" title="Avisos en este teléfono" aria-label="Avisos en este teléfono">${svg("campana")}</button><button class="sb-out" id="sbOut" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">${svg("salir")}</button></div>`;
     const veil = document.createElement("div"); veil.className = "sb-veil"; veil.hidden = true;
     document.body.prepend(veil); document.body.prepend(side);
 
@@ -59,6 +67,11 @@
     });
     side.querySelector("#sbOut").addEventListener("click", salir);
     side.querySelector("#sbAvisos").addEventListener("click", activarAvisos);
+    side.querySelector("#sbTema").addEventListener("click", () => {
+      temaDLV = temaDLV === "dark" ? "light" : "dark";
+      try { localStorage.setItem("dlv-tema", temaDLV); } catch (_) {}
+      ponerTema(temaDLV);
+    });
     // En el inicio (celular) no hay menú lateral: botón de avisos junto a "Salir"
     const usr = top.querySelector(".user");
     if (actual === "/" && usr && !usr.querySelector(".sb-campana")) {
