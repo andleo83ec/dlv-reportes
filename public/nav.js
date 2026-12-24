@@ -37,7 +37,7 @@
   };
   const GRUPOS = [
     { h: "", it: [["/", "Inicio", "inicio"], ["/tablero", "Tablero", "tablero"]] },
-    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
+    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/cde", "Planos y documentos", "planos"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
     { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/marcacion", "Marcación", "marcacion"], ["/documentos", "Documentos", "docs"]] },
     { h: "Comercial", it: [["/propuestas", "Propuestas", "propuestas", true]] }
   ];
@@ -112,6 +112,12 @@
       if (!p) return;
       ponNombre(p.nombre || s.user.email);
       document.getElementById("sbRol").textContent = p.rol === "admin" ? "Administrador" : p.rol ? p.rol.charAt(0).toUpperCase() + p.rol.slice(1) : "";
+      // Proyectistas externos: solo el CDE (las demás tablas también están cerradas para ellos en Supabase)
+      if (p.rol === "externo") {
+        if (actual !== "/cde") { location.replace("/cde"); return; }
+        document.querySelectorAll(".side a.sb-it").forEach((a) => (a.hidden = a.getAttribute("href") !== "/cde"));
+        document.querySelectorAll(".side .sb-h").forEach((h) => (h.hidden = true));
+      }
       if (p.rol !== "admin") document.querySelectorAll('.side [data-admin="1"]').forEach((a) => (a.hidden = true));
     } catch (_) {}
   }

@@ -1,0 +1,41 @@
+/* CDE: planos vigentes, aprobaciones, archivo y accesos */
+.wrap{max-width:960px}
+.acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filtros{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;align-items:end}
+.cdp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.cdp .ir{border:0;background:none;padding:2px;text-align:left;display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;align-items:center;min-width:0}
+.cdp .rv{display:flex;flex-direction:column;align-items:center;background:var(--soft);border-radius:10px;padding:6px 4px;line-height:1.1}
+.cdp .rv small{font-size:.68rem;color:var(--muted)}
+.cdp .rv b{font-family:var(--display);font-size:1.2rem;font-weight:600;overflow-wrap:anywhere}
+.cdp .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cdp .c{font-weight:600;font-size:.84rem;overflow-wrap:anywhere}
+.cdp .t{overflow-wrap:anywhere;line-height:1.25}
+.cdp .d{font-size:.8rem;color:var(--muted)}
+.cdp .d.mal{color:var(--bad)}
+.cdp .fin{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.capt{font-weight:600;margin-top:4px}
+.pill.e-vigente{background:var(--ok-bg);color:var(--ok)}
+.pill.e-revision{background:var(--warn-bg);color:var(--warn)}
+.pill.e-observado{background:var(--bad-bg);color:var(--bad)}
+.noconst{background:var(--warn-bg);color:var(--warn);border-radius:var(--rs);padding:8px 12px;font-size:.88rem;font-weight:500}
+.obsv{background:var(--bad-bg);color:var(--bad);border-radius:var(--rs);padding:8px 12px;font-size:.9rem;overflow-wrap:anywhere}
+.okline{font-size:.88rem;color:var(--ok);font-weight:600}
+.lnk{border:0;background:none;padding:6px 0;color:var(--navy);font:inherit;font-size:.88rem;text-decoration:underline;text-align:left;overflow-wrap:anywhere}
+.titulo{font-family:var(--display);font-size:1.5rem;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.hist{display:flex;flex-direction:column;gap:12px}
+.hv{display:flex;flex-direction:column;gap:3px;border-left:3px solid var(--line);padding:2px 0 2px 10px;font-size:.9rem;overflow-wrap:anywhere}
+.hv.vig{border-left-color:var(--ok)}
+.hv .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mini{display:flex;flex-direction:column;gap:4px;font-size:.88rem}
+.mini>div{display:flex;gap:10px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:6px}
+.cdf{display:flex;flex-direction:column;gap:8px;background:var(--soft);border-radius:var(--rs);padding:12px}
+.cdf .n{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:.86rem;overflow-wrap:anywhere}
+.cdf .g{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr) minmax(0,2.4fr);gap:8px}
+@media (max-width:560px){.cdf .g{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.cdf .g .fld:last-child{grid-column:1/-1}}
+.cdf .es{font-size:.82rem;color:var(--muted)}
+.cdf .es.mal{color:var(--bad)}
+.cdf .es.ok{color:var(--ok)}
+.sueltos{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed var(--line);border-radius:var(--rs);padding:22px 14px;text-align:center;cursor:pointer;color:var(--muted)}
+.sueltos b{color:var(--ink)}
+.sueltos:focus-within{outline:2px solid var(--navy);outline-offset:2px}
+#main{display:flex;flex-direction:column;gap:14px}

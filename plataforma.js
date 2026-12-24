@@ -1,6 +1,7 @@
 // DLV Plataforma como Worker de Cloudflare (pantallas de public/ + funciones de functions/api/).
 // Hace lo mismo que Cloudflare Pages: sirve los archivos de public/ y atiende /api/… con las mismas funciones.
 // Se despliega desde Cloudflare → Workers & Pages → Create application → Connect GitHub → dlv-reportes (carpeta raíz).
+import * as cde from "./functions/api/cde.js";
 import * as config from "./functions/api/config.js";
 import * as documentos from "./functions/api/documentos.js";
 import * as fotos from "./functions/api/fotos.js";
@@ -14,7 +15,7 @@ import * as maquinaria from "./functions/api/maquinaria.js";
 import * as maq from "./functions/api/maq.js";
 import * as verificar from "./functions/v/[[ruta]].js";
 
-const rutas = { "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq };
+const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq };
 
 function manejador(mod, metodo) {
   const m = metodo.charAt(0) + metodo.slice(1).toLowerCase();

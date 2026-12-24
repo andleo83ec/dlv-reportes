@@ -7,6 +7,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/` | Portal: menú de programas y estado de los reportes del día |
 | `/reportes` | Reporte diario de obra |
 | `/visor` | Visor 3D y avance (modelo IFC) |
+| `/cde` | CDE: planos vigentes por obra, revisiones con aprobación, archivo de contratos y oficios, acceso de externos |
 | `/planillas` | Estado de pago: presupuesto por obra y planillas al mandante con PDF |
 | `/subcontratos` | Subcontratos y garantías: contratos, planillas de subcontratistas, pólizas y evaluación |
 | `/rdi` | RDI, actas de reunión con seguimiento de acuerdos y registro de correspondencia |
@@ -48,6 +49,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/cde.sql` | CDE por obra y candado para usuarios externos | Se pega en Supabase → SQL Editor, **al final de todos**; se repite cada vez que se agreguen tablas |
 | `supabase/avance_bim.sql` | Tablas del visor 3D (modelos y avance por elemento) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 
 ## Instalar como Worker (recomendado)
@@ -188,6 +190,16 @@ Todos los PDF reemplazan los símbolos que la fuente del PDF no puede dibujar (s
 3. Con el listado vacío, el administrador puede **cargar un listado sugerido** con los procesos que ya cubre la plataforma; quedan "en elaboración" para asignar responsable y publicar.
 4. **Publicar versión:** número, fecha, qué cambió, elaboró, revisó, aprobó y el archivo. La nueva pasa a vigente y la anterior queda obsoleta en el historial. Cada documento tiene su revisión periódica (12 meses por defecto) con aviso de vencimiento.
 5. **Acuse de lectura:** cada persona confirma que leyó la versión vigente; el portal avisa de los documentos nuevos o actualizados en los últimos 30 días que el usuario aún no leyó.
+
+## CDE: planos y documentos por obra (`/cde`)
+
+1. En Supabase → SQL Editor, ejecuta `supabase/cde.sql` **antes** de publicar la pantalla. Los archivos van al mismo bucket R2, en `cde/<obra>/<documento>/`.
+2. **Estados** (lógica ISO 19650): en trabajo → por aprobar → vigente → reemplazada. La base impide dos revisiones vigentes del mismo documento. Nada se borra: queda en el historial.
+3. **Subir archivos:** varios a la vez. Del nombre `MOMA-EST-012 Rev B Planta nivel 3.pdf` salen el código, la revisión y el título. Si el código ya existe, entra como nueva revisión.
+4. **Aprobar:** administradores y las personas del equipo con ese permiso (no aprueban lo que ellas cargaron). El administrador puede publicar sin revisión previa; queda anotado en el historial.
+5. **Contratos** entran como reservados: solo los ven los administradores, salvo que se desmarque.
+6. **Externos** (arquitectos, calculistas): crea su usuario en Authentication → Users y **enseguida** dale acceso en CDE → Accesos como «Externo». Solo ven planos y documentos técnicos de sus obras; el resto de la plataforma queda cerrado para ellos en la base (regla `solo_equipo`). Mientras no se marque como externo, entra como parte del equipo.
+7. **Al agregar tablas nuevas a la plataforma**, vuelve a ejecutar `supabase/cde.sql` para que el candado también las cubra.
 
 ## Compras (`/compras`)
 
