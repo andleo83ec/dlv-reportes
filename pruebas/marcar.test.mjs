@@ -27,7 +27,7 @@ function mundo({ rostros = null } = {}) {
   const pushes = [];
   const r2 = new Map(), llamadas = [];
   const env = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_KEY: "serv",
-    FOTOS: { put: async (k, v) => { r2.set(k, v); return { size: v.length }; }, delete: async (k) => r2.delete(k), get: async (k) => (r2.has(k) ? { text: async () => r2.get(k) } : null) } };
+    FOTOS: { put: async (k, v) => { r2.set(k, v); return { size: v.length }; }, delete: async (k) => r2.delete(k), get: async (k) => (r2.has(k) ? { text: async () => r2.get(k), json: async () => JSON.parse(r2.get(k)) } : null) } };
   if (rostros) { env.ROSTROS_URL = "https://rostros.test"; env.ROSTROS_CLAVE = "clave-larga-de-prueba"; }
   const hoyEc = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
   globalThis.fetch = async (u, init = {}) => {
@@ -46,6 +46,8 @@ function mundo({ rostros = null } = {}) {
       if (["select", "order", "on_conflict"].includes(k)) return true;
       const [op, ...resto] = v.split("."), val = resto.join(".");
       if (op === "in") return val.slice(1, -1).split(",").includes(String(f[k]));
+      if (op === "not") return val === "is.null" ? f[k] !== null && f[k] !== undefined : true;
+      if (k === "limit") return true;
       if (op === "eq") return String(f[k]) === val; if (op === "neq") return String(f[k]) !== val; if (op === "is") return String(f[k]) === val;
       return true;
     });
@@ -57,6 +59,7 @@ function mundo({ rostros = null } = {}) {
     }
     if (metodo === "POST") {
       const f = JSON.parse(init.body);
+      if (tabla === "marcaciones" && Array.isArray(f)) { const gs = f.map((x) => Object.assign({ id: crypto.randomUUID(), diferida: false }, x)); db.marcaciones.push(...gs); db.marcaciones.sort((x, y) => (x.momento < y.momento ? -1 : 1)); return Response.json(gs, { status: 201 }); }
       if (tabla === "marcaciones") { const g = Object.assign({ id: crypto.randomUUID(), momento: new Date().toISOString(), fecha: hoyEc(), diferida: false }, f); db.marcaciones.push(g); db.marcaciones.sort((x, y) => (x.momento < y.momento ? -1 : 1)); return Response.json([g]); }
       if (Array.isArray(f)) { db[tabla].push(...f); return new Response(null, { status: 201 }); }
       db[tabla] = db[tabla].filter((x) => x.trabajador_id !== f.trabajador_id).concat(f); return new Response(null, { status: 201 });
@@ -255,4 +258,110 @@ test("turno de la fecha manda sobre el horario fijo: día libre, horas escritas 
   db.horarios.push(h, tarde); db.trabajadores[0].horario_id = h.id; db.turnos.push({ trabajador_id: W1, fecha: hoy, libre: false, horario_id: tarde.id, e: null, s: null, alm: 0 });
   d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
   assert.equal(d.atraso_min, null);
+});
+
+
+/* ---------- mejoras dic 2026: personal móvil, prueba de vida y tareas automáticas ---------- */
+import { tareas, datosDia, cerrarOlvidadas, avisarSinSalida, resumenDiario, vigilarRostros } from "../lib/marcacion-tareas.js";
+const OBRA2 = "66666666-6666-4666-8666-666666666666";
+const EN_OBRA2 = "?lat=-2.915400&lng=-79.004500&acc=10";     // a 2 km de la obra 1
+const DOBLE = (() => { const b = new Uint8Array(5000); b[0] = 0xff; b[1] = 0xd8; b[3000] = 0xff; b[3001] = 0xd8; return b; })();
+const ec = (hhmm) => new Date(new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10) + "T" + hhmm + ":00-05:00");
+const HOY = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+const horarioTodos = (db) => { db.horarios.push({ id: "h1", nombre: "Obra", tolerancia_min: 5, dias: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((i) => [i, { e: "07:00", s: "16:00", alm: 60 }])) }); db.trabajadores.forEach((t) => (t.horario_id = "h1")); };
+
+test("personal móvil: fuera de su obra pero dentro de otra, la marcación queda en esa obra y sin revisar", async () => {
+  const { env, db } = mundo();
+  db.obras.push({ id: OBRA2, nombre: "Obra Norte", lat: -2.9154, lng: -79.0045, radio_m: 100, activa: true, quiosco_token: null });
+  // sin ser móvil queda fuera de zona
+  let d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA2, JPEG), env })).json();
+  assert.equal(d.fuera_zona, true); assert.equal(db.marcaciones[0].obra_id, OBRA);
+  db.marcaciones.length = 0; db.trabajadores[0].movil = true;
+  const c = await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json();
+  assert.equal(c.otras.length, 1); assert.equal(c.otras[0].nombre, "Obra Norte");
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA2, JPEG), env })).json();
+  assert.equal(d.estado, "ok"); assert.equal(d.fuera_zona, false); assert.equal(d.obra, "Obra Norte");
+  assert.equal(db.marcaciones[0].obra_id, OBRA2); assert.ok(db.marcaciones[0].foto_key.startsWith(`obras/${OBRA2}/`));
+  // la salida, de vuelta en su obra, sigue la secuencia aunque la entrada fue en otra
+  db.marcaciones[0].momento = new Date(Date.now() - 3600000).toISOString();
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.tipo, "salida"); assert.equal(db.marcaciones[1].obra_id, OBRA);
+});
+test("prueba de vida: la segunda foto va al servicio; si no giró queda por revisar; sin segunda foto también", async () => {
+  let visto = null, giro = { ok: true };
+  const { env, db, r2 } = mundo({ rostros: (ruta, cuerpo) => { visto = cuerpo; return { caras: 1, score: 0.7, coincide: true, personas: null, epp: null, ...(cuerpo.imagen2 ? { giro } : {}) }; } });
+  db.obras[0].prueba_vida = true; db.trabajadores[0].rostro_fecha = "2026-12-01"; db.trabajador_rostros.push({ trabajador_id: W1, vector: [1, 2, 3] });
+  const c = await (await marcar.onRequestGet({ request: pide("GET", T1), env })).json();
+  assert.equal(c.vida, true);
+  let d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&corte=3000", DOBLE), env })).json();
+  assert.equal(d.estado, "ok"); assert.equal(d.vida, true); assert.ok(visto.imagen2);
+  assert.equal(r2.get(db.marcaciones[0].foto_key).length, 3000);          // solo se guarda la selfie de frente
+  assert.equal(db.marcaciones[0].vida, true);
+  db.marcaciones.length = 0; giro = { ok: false, motivo: "no giró la cabeza" };
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA + "&corte=3000", DOBLE), env })).json();
+  assert.equal(d.estado, "revisar"); assert.match(d.motivos.join(), /prueba de vida/);
+  db.marcaciones.length = 0;
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.estado, "revisar"); assert.deepEqual(d.motivos, ["Sin prueba de vida"]);
+  // con la prueba apagada en la obra no se exige
+  db.marcaciones.length = 0; db.obras[0].prueba_vida = false;
+  d = await (await marcar.onRequestPost({ request: pide("POST", T1, EN_OBRA, JPEG), env })).json();
+  assert.equal(d.estado, "ok");
+});
+test("salidas olvidadas: se cierran con la hora del horario, quedan por revisar y no se repiten", async () => {
+  const { env, db } = mundo(); horarioTodos(db);
+  db.marcaciones.push({ id: "m1", trabajador_id: W1, obra_id: OBRA, tipo: "entrada", momento: ec("06:50").toISOString(), fecha: HOY(), estado: "ok" });
+  db.marcaciones.push({ id: "m2", trabajador_id: W2, obra_id: OBRA, tipo: "entrada", momento: ec("07:00").toISOString(), fecha: HOY(), estado: "ok" });
+  db.marcaciones.push({ id: "m3", trabajador_id: W2, obra_id: OBRA, tipo: "salida", momento: ec("16:05").toISOString(), fecha: HOY(), estado: "ok" });
+  let D = await datosDia(env, HOY());
+  assert.equal(await cerrarOlvidadas(env, D, 17 * 60), 0);                    // aún no pasan 3 horas de su salida
+  assert.equal(await cerrarOlvidadas(env, D, 19 * 60), 1);
+  const s = db.marcaciones.find((m) => m.auto);
+  assert.equal(s.trabajador_id, W1); assert.equal(s.tipo, "salida"); assert.equal(s.estado, "revisar"); assert.equal(s.modo, "manual");
+  assert.equal(s.momento, ec("16:00").toISOString()); assert.match(s.motivo, /Salida automática/);
+  D = await datosDia(env, HOY());
+  assert.equal(await cerrarOlvidadas(env, D, 19 * 60 + 30), 0);
+});
+test("sin horario la salida automática es 8 horas después de la entrada, al cierre del día", async () => {
+  const { env, db } = mundo();
+  db.marcaciones.push({ id: "m1", trabajador_id: W1, obra_id: OBRA, tipo: "entrada", momento: ec("09:00").toISOString(), fecha: HOY(), estado: "ok" });
+  const D = await datosDia(env, HOY());
+  assert.equal(await cerrarOlvidadas(env, D, 20 * 60), 0);
+  assert.equal(await cerrarOlvidadas(env, D, 21 * 60), 1);
+  assert.equal(db.marcaciones.find((m) => m.auto).momento, ec("17:00").toISOString());
+});
+test("aviso de quien no marca la salida: media hora después de su hora, una sola vez, al admin y al residente de la obra", async () => {
+  const { env, db, pushes } = mundo(); horarioTodos(db);
+  db.marcaciones.push({ id: "m1", trabajador_id: W1, obra_id: OBRA, tipo: "entrada", momento: ec("06:50").toISOString(), fecha: HOY(), estado: "ok" });
+  const D = await datosDia(env, HOY());
+  assert.equal(await avisarSinSalida(env, D, 16 * 60), 0);
+  assert.equal(await avisarSinSalida(env, D, 16 * 60 + 30), 1);
+  assert.equal(await avisarSinSalida(env, D, 17 * 60), 0);
+  assert.equal(db.avisos.length, 2); assert.match(db.avisos[0].titulo, /Sin marcar salida · Obra Centro/); assert.match(db.avisos[0].cuerpo, /Luis Morocho/);
+  assert.equal(pushes.length, 1);
+});
+test("resumen del día por obra: presentes, atrasos, faltas y pendientes", async () => {
+  const { env, db } = mundo(); horarioTodos(db);
+  db.marcaciones.push({ id: "m1", trabajador_id: W1, obra_id: OBRA, tipo: "entrada", momento: ec("07:20").toISOString(), fecha: HOY(), estado: "revisar", atraso_min: 20 });
+  const D = await datosDia(env, HOY());
+  assert.equal(await resumenDiario(env, D), 1);
+  assert.match(db.avisos[0].titulo, /Marcación de hoy · Obra Centro/);
+  assert.match(db.avisos[0].cuerpo, /1 presente · 1 atraso · faltó Carlos Guamán · 1 por revisar/);
+});
+test("servicio de rostros: avisa a la segunda revisión sin respuesta y cuando vuelve", async () => {
+  let vivo = false;
+  const { env, db } = mundo({ rostros: () => (vivo ? { ok: true } : null) });
+  assert.equal(await vigilarRostros(env), "no responde"); assert.equal(db.avisos.length, 0);
+  assert.equal(await vigilarRostros(env), "no responde"); assert.equal(db.avisos.length, 1); assert.match(db.avisos[0].titulo, /no responde/);
+  assert.equal(await vigilarRostros(env), "no responde"); assert.equal(db.avisos.length, 1);
+  vivo = true;
+  assert.equal(await vigilarRostros(env), "activo"); assert.equal(db.avisos.length, 2); assert.match(db.avisos[1].titulo, /activo otra vez/);
+});
+test("tareas: fuera de horario no hace nada; a las 20:00 cierra y resume", async () => {
+  const { env, db } = mundo(); horarioTodos(db);
+  db.marcaciones.push({ id: "m1", trabajador_id: W1, obra_id: OBRA, tipo: "entrada", momento: ec("06:50").toISOString(), fecha: HOY(), estado: "ok" });
+  assert.deepEqual(await tareas(env, ec("03:10")), {});
+  const r = await tareas(env, ec("20:00"));
+  assert.equal(r.cerradas, 1); assert.equal(r.resumenes, 1);
+  assert.match(db.avisos[db.avisos.length - 1].cuerpo, /1 salida olvidada/);
 });

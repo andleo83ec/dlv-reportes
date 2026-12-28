@@ -31,6 +31,7 @@ const enMs = (f, hhmm) => new Date(f + "T" + hhmm + ":00-05:00").getTime();
 const horasDec = (min) => Math.round((min / 60) * 100) / 100;
 const decTxt = (n) => String(n).replace(".", ",");
 let confirma = "", manual = false, fotoPara = "", ocupado = "";
+let porRev = null, todas = null, ajenos = {};   // bandeja de revisión (todas las obras), tablero de hoy, trabajadores de otras obras que marcaron aquí
 const fotos = {};   // key -> objectURL | "x" (falló) | "…" (bajando)
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
@@ -43,7 +44,7 @@ async function cargarObra() {
   trabs = []; marcas = []; sinTablas = false;
   if (obraId) {
     const [a, b, c, d, e] = await Promise.all([
-      sb.from("trabajadores").select("id,cedula,nombres,cargo,telefono,jornal,obra_id,activo,marca_token,rostro_fecha,horario_id,ingreso,salida,creado").eq("obra_id", obraId).order("nombres"),
+      sb.from("trabajadores").select("id,cedula,nombres,cargo,telefono,jornal,obra_id,activo,marca_token,rostro_fecha,horario_id,movil,ingreso,salida,creado").eq("obra_id", obraId).order("nombres"),
       sb.from("marcaciones").select("*").eq("obra_id", obraId).eq("fecha", fecha).order("momento"),
       sb.from("horarios").select("*").order("nombre"),
       sb.from("marcacion_extras").select("*").eq("obra_id", obraId).eq("fecha", fecha),
@@ -51,7 +52,37 @@ async function cargarObra() {
     ]);
     if (a.error || b.error || c.error || d.error || e.error) sinTablas = true; else { trabs = a.data || []; marcas = b.data || []; horarios = c.data || []; extras = d.data || []; turnos = e.data || []; }
   }
+  render(); cargarAjenos();
+  if (fecha === hoy()) cargarTodas();
+}
+// Personal móvil de otra obra que marcó en esta: se trae su nombre
+async function cargarAjenos() {
+  const ids = [...new Set(marcas.map((m) => m.trabajador_id))].filter((id) => !trabs.some((t) => t.id === id) && !ajenos[id]);
+  if (!ids.length) return;
+  const { data } = await sb.from("trabajadores").select("id,nombres,cargo,obra_id,horario_id,rostro_fecha").in("id", ids);
+  for (const t of data || []) ajenos[t.id] = { ...t, ajeno: true };
+  if (data && data.length) render();
+}
+// Bandeja de revisión: lo pendiente de todas las obras que el usuario puede ver
+async function cargarRevisar() {
+  const { data, error } = await sb.from("marcaciones").select("*, trabajadores(nombres,cargo,obra_id,rostro_fecha)").eq("estado", "revisar").order("momento", { ascending: false }).limit(300);
+  porRev = error ? [] : data || [];
   render();
+}
+// Tablero de hoy de todas las obras
+async function cargarTodas() {
+  if (obras.length < 2) return;
+  const [m, t] = await Promise.all([
+    sb.from("marcaciones").select("trabajador_id,obra_id,tipo,momento,estado,atraso_min").eq("fecha", hoy()).neq("estado", "anulada").order("momento"),
+    sb.from("trabajadores").select("id,obra_id").eq("activo", true),
+  ]);
+  if (m.error || t.error) return;
+  todas = obras.map((o) => {
+    const ms = m.data.filter((x) => x.obra_id === o.id), ult = {};
+    for (const x of ms) ult[x.trabajador_id] = x.tipo;
+    return { o, activos: t.data.filter((x) => x.obra_id === o.id).length, marcaron: Object.keys(ult).length, dentro: Object.values(ult).filter((v) => v === "entrada").length, atrasos: ms.filter((x) => x.atraso_min).length, rev: ms.filter((x) => x.estado === "revisar").length };
+  });
+  if (tab === "dia") render();
 }
 async function cargarDia() {
   const [m, x, tu] = await Promise.all([
@@ -62,12 +93,13 @@ async function cargarDia() {
   if (!m.error) marcas = m.data || [];
   if (!x.error) extras = x.data || [];
   if (!tu.error) turnos = tu.data || [];
-  render();
+  render(); cargarAjenos();
+  if (fecha === hoy()) cargarTodas();
 }
 async function cargarServicio() {
   try { const r = await fetch("/api/marcar/rostro", { headers: { Authorization: "Bearer " + (await tokenSesion()) } }); servicio = r.ok ? await r.json() : { error: (await r.json().catch(() => ({}))).error || "sin respuesta" }; }
   catch (_) { servicio = { error: "sin conexión" }; }
-  if (tab === "enlaces") render();
+  if (tab === "enlaces" || tab === "dia") render();
 }
 
 /* ---------- cálculo del día ---------- */
@@ -78,7 +110,7 @@ function filas() {
   return Object.entries(porT).map(([id, l]) => {
     let tot = 0, ent = null;
     for (const m of l) { if (m.estado === "anulada") continue; const t = new Date(m.momento).getTime(); if (m.tipo === "entrada") ent = t; else if (ent !== null) { tot += t - ent; ent = null; } }
-    const f = { id, t: nombres[id] || { nombres: "Trabajador de otra obra", cargo: "" }, l, tot, abierta: ent !== null, rev: l.filter((m) => m.estado === "revisar").length };
+    const f = { id, t: nombres[id] || ajenos[id] || { nombres: "Trabajador de otra obra", cargo: "" }, l, tot, abierta: ent !== null, rev: l.filter((m) => m.estado === "revisar").length };
     f.j = jornada(f); f.x = extras.find((e) => e.trabajador_id === id) || null;
     return f;
   }).sort((a, b) => a.t.nombres.localeCompare(b.t.nombres, "es"));
@@ -128,17 +160,19 @@ function render() {
   if (sinTablas) { m.innerHTML = `<div class="empty"><b>Falta activar el módulo de marcación.</b><span>Ejecuta <b>supabase/marcacion.sql</b> en Supabase → SQL Editor y recarga. Antes debe estar activo <b>Personal</b>.</span></div>`; return; }
   const y = window.scrollY;
   m.innerHTML = `
-  <div class="segtabs cinco" role="tablist">${[["dia", "Día"], ["horarios", "Horarios"], ["reportes", "Reportes"], ["enlaces", "Enlaces"], ["zona", "Zona"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${v}</button>`).join("")}</div>
-  ${tab === "dia" ? htmlDia() : tab === "horarios" ? htmlHorarios() : tab === "reportes" ? htmlReportes() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
+  <div class="segtabs seis" role="tablist">${[["dia", "Día"], ["revisar", "Revisar" + (porRev && porRev.length ? " (" + porRev.length + ")" : "")], ["horarios", "Horarios"], ["reportes", "Reportes"], ["enlaces", "Enlaces"], ["zona", "Zona"]].map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}"${k === "revisar" && porRev && porRev.length ? ' class="conpend"' : ""}>${v}</button>`).join("")}</div>
+  ${tab === "dia" ? htmlDia() : tab === "revisar" ? htmlRevisar() : tab === "horarios" ? htmlHorarios() : tab === "reportes" ? htmlReportes() : tab === "enlaces" ? htmlEnlaces() : htmlZona()}`;
   window.scrollTo(0, y);
-  if (tab === "dia") bajarFotos();
+  if (tab === "dia" || tab === "revisar") bajarFotos();
 }
 function chipsMarca(m) {
-  const c = [`<span class="chip">${m.modo === "celular" ? "Celular" : m.modo === "quiosco" ? "Quiosco" : "Manual"}</span>`];
+  const c = [m.auto ? `<span class="chip av">Salida automática</span>` : `<span class="chip">${m.modo === "celular" ? "Celular" : m.modo === "quiosco" ? "Quiosco" : "Manual"}</span>`];
   if (m.distancia_m !== null && m.distancia_m !== undefined) c.push(`<span class="chip ${m.fuera_zona ? "mal" : "ok"}">${m.fuera_zona ? "Fuera de zona · " : "En zona · "}${metros(+m.distancia_m)}</span>`);
   if (m.rostro_ok === true) c.push(`<span class="chip ok">Rostro coincide</span>`);
   else if (m.rostro_ok === false) c.push(`<span class="chip mal">Rostro no coincide</span>`);
   else if (m.modo !== "manual") c.push(`<span class="chip">Rostro sin comparar</span>`);
+  if (m.vida === true) c.push(`<span class="chip ok">Giró la cabeza</span>`);
+  else if (m.vida === false) c.push(`<span class="chip mal">No giró la cabeza</span>`);
   if (m.epp && m.epp.casco !== null && m.epp.casco !== undefined) c.push(`<span class="chip ${m.epp.casco ? "ok" : "av"}">${m.epp.casco ? "Con casco" : "Sin casco"}</span>`);
   if (m.epp && m.epp.chaleco !== null && m.epp.chaleco !== undefined) c.push(`<span class="chip ${m.epp.chaleco ? "ok" : "av"}">${m.epp.chaleco ? "Con chaleco" : "Sin chaleco"}</span>`);
   if (m.diferida) c.push(`<span class="chip av">Sin señal${m.recibida ? " · llegó " + (ymdEc(m.recibida) === m.fecha ? "" : fCorta(m.recibida) + " ") + hora(m.recibida) : ""}</span>`);
@@ -164,24 +198,69 @@ function htmlDia() {
   let tarde = 0, xPend = 0;
   for (const f of fs) { n += f.l.filter((m) => m.estado !== "anulada").length; if (f.abierta) ab++; rev += f.rev; if (f.j && f.j.atraso) tarde++; if (f.j && f.j.extra && !f.x) xPend++; }
   const con = new Set(fs.map((f) => f.id)), sin = deObra().filter((t) => !con.has(t.id));
-  return `
+  // Faltan: tienen jornada hoy, ya pasó su hora de entrada (más la tolerancia) y no han marcado
+  const ahoraMs = Date.now(), faltan = [], luego = [];
+  for (const t of sin) { const ef = diaEfectivo(t);
+    if (!ef || !ef.d || !ef.d.e) { luego.push({ t, txt: ef ? "día libre" : "sin horario" }); continue; }
+    if (!esHoy || ahoraMs > enMs(fecha, ef.d.e) + ((ef.reglas.tolerancia_min ?? 5) * 60000)) faltan.push({ t, txt: "entrada " + ef.d.e }); else luego.push({ t, txt: "entra " + ef.d.e }); }
+  return `${htmlPendientesConfig()}${esHoy ? htmlTodas() : ""}
   <section class="caja">
     <div class="fechabar"><button class="btn sm" type="button" data-dia="-1" aria-label="Día anterior">‹</button>
       <label class="fld"><span>${esc(fLarga(fecha))}${esHoy ? " · hoy" : ""}</span><input type="date" id="fFecha" value="${fecha}" max="${hoy()}"></label>
       <button class="btn sm" type="button" data-dia="1" aria-label="Día siguiente"${esHoy ? " disabled" : ""}>›</button></div>
-    <div class="tot3"><div><b>${ab}</b><small>${esHoy ? "En obra ahora" : "Sin marcar salida"}</small></div><div><b>${n}</b><small>Marcaciones</small></div><div class="${rev ? "alerta" : ""}"><b>${rev}</b><small>Por revisar</small></div></div>
-    ${tarde || xPend ? `<div class="chips">${tarde ? `<span class="chip mal">${tarde === 1 ? "1 atraso" : tarde + " atrasos"}</span>` : ""}${xPend ? `<span class="chip av">${xPend === 1 ? "1 hora extra por aprobar" : xPend + " horas extra por aprobar"}</span>` : ""}</div>` : ""}
+    <div class="tot3 tot4"><div><b>${esHoy ? ab : fs.length}</b><small>${esHoy ? "En obra ahora" : "Asistieron"}</small></div><div class="${tarde ? "alerta" : ""}"><b>${tarde}</b><small>Atrasos</small></div><div class="${faltan.length ? "alerta" : ""}"><b>${faltan.length}</b><small>${esHoy ? "Faltan" : "Faltaron"}</small></div><div class="${rev ? "alerta" : ""}"><b>${rev}</b><small>Por revisar</small></div></div>
+    ${(!esHoy && ab) || xPend ? `<div class="chips">${!esHoy && ab ? `<span class="chip mal">${ab === 1 ? "1 sin marcar salida" : ab + " sin marcar salida"}</span>` : ""}${xPend ? `<span class="chip av">${xPend === 1 ? "1 hora extra por aprobar" : xPend + " horas extra por aprobar"}</span>` : ""}</div>` : ""}
     <div class="acts"><button class="btn sm" type="button" data-act="refrescar">Actualizar</button><button class="btn sm" type="button" data-act="manual">Agregar a mano</button>
       <button class="btn sm" type="button" data-act="asistencia"${fs.length ? "" : " disabled"}>${confirma === "asis" ? "Confirmar: pasar a asistencia" : "Pasar a asistencia"}</button>
       <button class="btn sm" type="button" data-act="csv"${fs.length ? "" : " disabled"}>Descargar CSV</button></div>
-    ${confirma === "asis" ? `<p class="txt">Con horario: <b>presente</b> si cumplió el 75 % de su jornada y <b>medio día</b> si cumplió entre el 30 % y el 75 %. Sin horario: presente con ${H_PRESENTE} horas o más, medio día entre ${H_MEDIO} y ${H_PRESENTE}. Pasa las horas extra aprobadas. No cambia a quien ya tenga asistencia tomada ese día.</p>` : ""}
+    ${confirma === "asis" ? `<p class="txt">Quien tenga marcaciones por revisar no pasa hasta que se aprueben o anulen. Con horario: <b>presente</b> si cumplió el 75 % de su jornada y <b>medio día</b> si cumplió entre el 30 % y el 75 %. Sin horario: presente con ${H_PRESENTE} horas o más, medio día entre ${H_MEDIO} y ${H_PRESENTE}. Pasa las horas extra aprobadas. No cambia a quien ya tenga asistencia tomada ese día.</p>` : ""}
   </section>
   ${manual ? htmlManual() : ""}
   ${fs.map((f) => `<article class="pers${f.rev ? " rev" : ""}">
     <div class="pcab"><div><b>${esc(f.t.nombres)}</b><small>${esc(f.t.cargo || "")}</small></div>
       <div class="chips">${f.abierta ? (esHoy ? `<span class="chip ok">En obra</span>` : `<span class="chip mal">Falta la salida</span>`) : ""}</div><span class="horas">${f.j ? (f.j.normal ? durMin(f.j.normal) : "") : f.tot ? dur(f.tot) : ""}</span></div>
     ${htmlJornada(f)}${f.l.map(htmlMarca).join("")}</article>`).join("") || `<div class="empty"><b>Sin marcaciones este día.</b><span>Los trabajadores marcan desde el quiosco de la obra o desde su enlace personal.</span></div>`}
-  ${sin.length ? `<section class="caja"><h2>Sin marcar (${sin.length})</h2><p class="txt">${sin.map((t) => esc(t.nombres)).join(" · ")}</p></section>` : ""}`;
+  ${faltan.length ? `<section class="caja"><h2>${esHoy ? "Faltan" : "Faltaron"} (${faltan.length})</h2><p class="txt">Ya pasó su hora de entrada y no han marcado.</p><div class="lista">${faltan.map((x) => `<div class="renglon"><div><b>${esc(x.t.nombres)}</b><span class="chips"><span class="chip mal">${esc(x.txt)}</span></span></div></div>`).join("")}</div></section>` : ""}
+  ${luego.length ? `<section class="caja"><h2>Sin marcar (${luego.length})</h2><p class="txt">${luego.map((x) => esc(x.t.nombres) + " (" + esc(x.txt) + ")").join(" · ")}</p></section>` : ""}`;
+}
+// Lo que falta configurar para que el control sea confiable
+function htmlPendientesConfig() {
+  const o = obra(), l = deObra(), sinR = l.filter((t) => !t.rostro_fecha).length, s = servicio, p = [];
+  if (s && !s.error && !s.configurado) p.push(["mal", "La comparación de rostro está apagada", "Falta conectar el servicio de rostros (ROSTROS_URL y ROSTROS_CLAVE en Cloudflare).", "enlaces"]);
+  else if (s && !s.error && !s.responde) p.push(["mal", "El servicio de rostros no responde", "Las selfies se guardan sin comparar. Suele despertar en un minuto; si sigue así, revisa Render.", "enlaces"]);
+  if (l.length && sinR) p.push(["", sinR === l.length ? "Nadie tiene foto de registro" : sinR + " de " + l.length + " sin foto de registro", "Sin esa foto la selfie no se compara con nadie.", "enlaces"]);
+  if (o.lat === null || o.lat === undefined) p.push(["", "Esta obra no tiene zona", "Sin zona no se sabe si marcan dentro o fuera de la obra.", "zona"]);
+  return p.map(([c, t, d, k]) => `<div class="alertbar ${c}"><b>${esc(t)}</b><span>${esc(d)}</span><button class="btn sm" type="button" data-tab="${k}">Resolver</button></div>`).join("");
+}
+function htmlTodas() {
+  if (!todas || todas.length < 2) return "";
+  return `<details class="caja todas"${todas.some((x) => x.rev) ? " open" : ""}><summary><h2>Todas las obras hoy</h2></summary>
+    <div class="lista">${todas.map((x) => `<div class="renglon"><div><b>${esc(x.o.nombre)}</b><span class="chips"><span class="chip ${x.dentro ? "ok" : ""}">${x.dentro} en obra</span><span class="chip">${x.marcaron} de ${x.activos} marcaron</span>${x.atrasos ? `<span class="chip mal">${x.atrasos === 1 ? "1 atraso" : x.atrasos + " atrasos"}</span>` : ""}${x.rev ? `<span class="chip av">${x.rev} por revisar</span>` : ""}</span></div>
+      ${x.o.id === obraId ? "" : `<div class="acts"><button class="btn sm" type="button" data-obra="${x.o.id}">Ver</button></div>`}</div>`).join("")}</div></details>`;
+}
+// Bandeja de revisión: selfie junto a la foto de registro, motivo, mapa y un toque para aprobar o anular
+const keyRostro = (m) => (m.trabajadores && m.trabajadores.rostro_fecha && m.trabajadores.obra_id ? `obras/${m.trabajadores.obra_id}/rostros/${m.trabajador_id}.jpg` : "");
+function fotoRev(k, txt) {
+  if (!k) return `<span class="th g">${txt}</span>`;
+  const f = fotos[k];
+  return f && f !== "x" && f !== "…" ? `<button type="button" class="th g" data-ver="${esc(k)}" aria-label="Ampliar"><img src="${f}" alt=""></button>` : `<span class="th g" data-foto="${esc(k)}">${f === "x" ? "—" : "…"}</span>`;
+}
+function htmlRevisar() {
+  if (porRev === null) return `<div class="empty">Buscando lo pendiente…</div>`;
+  if (!porRev.length) return `<div class="empty"><b>Nada por revisar.</b><span>Aquí aparecen las marcaciones fuera de zona, sin señal, con rostro que no coincide y las salidas que cerró el sistema.</span></div>`;
+  const nomObra = (id) => (obras.find((o) => o.id === id) || {}).nombre || "Otra obra";
+  return `<section class="caja"><h2>Por revisar (${porRev.length})</h2>
+    <p class="txt">De todas tus obras. <b>Aprobar</b> la deja válida; <b>Anular</b> la descarta y no cuenta horas.</p>
+    <div class="acts"><button class="btn sm" type="button" data-act="revRefrescar">Actualizar</button><button class="btn sm" type="button" data-act="revTodas">${confirma === "rt" ? "Confirmar: aprobar las " + porRev.length : "Aprobar todas"}</button></div></section>
+  ${porRev.map((m) => { const t = m.trabajadores || {}, kr = keyRostro(m);
+    return `<article class="pers rev revc"><div class="pcab"><div><b>${esc(t.nombres || "Trabajador")}</b><small>${esc(nomObra(m.obra_id))} · ${esc(fLarga(m.fecha))}</small></div><span class="horas">${hora(m.momento)}</span></div>
+    <div class="par">${m.foto_key ? `<figure>${fotoRev(m.foto_key, "sin selfie")}<figcaption>Selfie</figcaption></figure><figure>${fotoRev(kr, "sin registro")}<figcaption>Foto de registro</figcaption></figure>` : ""}</div>
+    <div class="chips"><span class="chip">${m.tipo === "entrada" ? "Entrada" : "Salida"}</span>${chipsMarca(m)}</div>
+    ${m.motivo ? `<span class="mot">${esc(m.motivo)}</span>` : ""}${m.nota ? `<span class="txt">${esc(m.nota)}</span>` : ""}
+    ${m.auto ? `<span class="txt">Si esa no fue la hora real, anúlala y agrega la salida a mano en el día.</span>` : ""}
+    <div class="acts"><button class="btn sm primary" type="button" data-est="ok" data-id="${m.id}">Aprobar</button><button class="btn sm danger" type="button" data-est="anulada" data-id="${m.id}">Anular</button>
+      ${m.lat !== null && m.lat !== undefined ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${m.lat},${m.lng}">Ver en el mapa</a>` : ""}
+      <button class="btn sm ghost" type="button" data-irdia="${m.fecha}" data-obra="${m.obra_id}">Ver el día</button></div></article>`; }).join("")}`;
 }
 function htmlJornada(f) {
   const j = f.j;
@@ -270,14 +349,16 @@ function htmlEnlaces() {
   const activo = s && s.configurado && s.responde;
   return `
   <section class="caja"><h2>Comparación de rostro</h2><div class="chips">${est}</div>
-    <p class="txt">${activo ? "Toma a cada trabajador una foto de registro: de frente, sin casco ni gafas y con buena luz. Cada selfie se compara con esa foto." : "Mientras el servicio no esté activo, las marcaciones se guardan con la selfie como evidencia y sin comparar. Los pasos están en la guía (LEEME → Marcación)."}</p></section>
+    <p class="txt">${activo ? "Toma a cada trabajador una foto de registro: de frente, sin casco ni gafas y con buena luz. Cada selfie se compara con esa foto." : "Mientras el servicio no esté activo, las marcaciones se guardan con la selfie como evidencia y sin comparar. Los pasos están en la guía (LEEME → Marcación)."}</p>
+    <p class="txt"><b>Personal móvil:</b> quien visita varias obras (residente, maestro mayor, bodeguero) puede marcar con su enlace en cualquier obra que tenga zona; la marcación queda en la obra donde está.</p></section>
   <section class="caja"><h2>Trabajadores de la obra (${l.length})</h2>
-    <div class="lista">${l.map((t) => `<div class="renglon"><div><b>${esc(t.nombres)}</b><span class="chips"><span class="chip ${t.rostro_fecha ? "ok" : ""}">${t.rostro_fecha ? "Rostro registrado " + fCorta(t.rostro_fecha) : "Sin foto de registro"}</span><span class="chip ${t.marca_token ? "ok" : ""}">${t.marca_token ? "Con enlace" : "Sin enlace"}</span></span></div>
+    <div class="lista">${l.map((t) => `<div class="renglon"><div><b>${esc(t.nombres)}</b><span class="chips"><span class="chip ${t.rostro_fecha ? "ok" : ""}">${t.rostro_fecha ? "Rostro registrado " + fCorta(t.rostro_fecha) : "Sin foto de registro"}</span><span class="chip ${t.marca_token ? "ok" : ""}">${t.marca_token ? "Con enlace" : "Sin enlace"}</span>${t.movil ? `<span class="chip ok">Móvil: marca en cualquier obra</span>` : ""}</span></div>
       <div class="acts">
         <label for="fotoReg" class="btn sm" data-reg="${t.id}"${activo ? "" : ' aria-disabled="true" style="opacity:.5;pointer-events:none"'}>${ocupado === "r" + t.id ? "Guardando…" : t.rostro_fecha ? "Cambiar foto" : "Foto de registro"}</label>
         ${t.rostro_fecha ? `<button class="btn sm ghost" type="button" data-act="delRostro" data-id="${t.id}">${confirma === "dr" + t.id ? "¿Borrar rostro?" : "Borrar rostro"}</button>` : ""}
         ${t.marca_token ? `<button class="btn sm" type="button" data-act="copiar" data-id="${t.id}">Copiar enlace</button><a class="btn sm" target="_blank" rel="noopener" href="${esc(waUrl(t))}">WhatsApp</a><button class="btn sm ghost" type="button" data-act="renovar" data-id="${t.id}">${confirma === "rn" + t.id ? "¿Renovar? El anterior deja de servir" : "Renovar"}</button>`
           : `<button class="btn sm primary" type="button" data-act="crear" data-id="${t.id}">Crear enlace</button>`}
+        <button class="btn sm ghost" type="button" data-act="movil" data-id="${t.id}">${t.movil ? "Quitar móvil" : "Hacer móvil"}</button>
       </div></div>`).join("") || `<p class="txt">No hay trabajadores activos en esta obra. Agrégalos en Personal.</p>`}</div></section>`;
 }
 function waUrl(t) {
@@ -294,6 +375,7 @@ function htmlZona() {
     <div class="grid2f"><label class="fld"><span>Coordenadas (latitud, longitud)</span><input type="text" id="zCoord" value="${hay ? o.lat + ", " + o.lng : ""}" placeholder="-2.8974, -79.0045"${adm ? "" : " disabled"}></label>
       <label class="fld"><span>Radio (m)</span><input type="number" id="zRadio" min="20" max="2000" value="${o.radio_m || 100}"${adm ? "" : " disabled"}></label></div>
     ${adm ? `<div class="acts"><button class="btn sm" type="button" data-act="aqui">${ocupado === "gps" ? "Leyendo ubicación…" : "Usar mi ubicación actual"}</button><button class="btn sm primary" type="button" data-act="zonaOk">Guardar zona</button>${hay ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${o.lat},${o.lng}">Ver en el mapa</a>` : ""}</div>` : `<p class="txt">Solo el administrador cambia la zona.</p>`}
+    <label class="chk"><input type="checkbox" id="zVida"${o.prueba_vida !== false ? " checked" : ""}${adm ? "" : " disabled"}> <span><b>Prueba de vida</b>: después de la selfie pide girar la cabeza, para que no sirva una foto de otra persona. Se guarda con «Guardar zona».</span></label>
     ${hay ? "" : `<div class="alertbar"><b>Esta obra no tiene zona.</b><span>Sin zona se registra la ubicación, pero no se sabe si está dentro o fuera.</span></div>`}
   </section>
   <section class="caja"><h2>Quiosco de la obra</h2>
@@ -309,19 +391,22 @@ function htmlZona() {
 /* ---------- selfies ---------- */
 let bajando = 0;
 async function bajarFotos() {
-  const pend = [...new Set(marcas.map((m) => m.foto_key).filter((k) => k && !fotos[k]))];
+  const delRev = tab === "revisar" && porRev ? porRev.flatMap((m) => [m.foto_key, keyRostro(m)]) : [];
+  const pend = [...new Set([...marcas.map((m) => m.foto_key), ...delRev].filter((k) => k && !fotos[k]))];
   if (!pend.length || bajando) return;
   bajando = 1; const tk = await tokenSesion();
   const uno = async (k) => {
     fotos[k] = "…";
-    try { const r = await fetch(`/api/fotos?obra=${obraId}&key=${encodeURIComponent(k)}`, { headers: { Authorization: "Bearer " + tk } }); fotos[k] = r.ok ? URL.createObjectURL(await r.blob()) : "x"; }
+    try { const r = await fetch(`/api/fotos?obra=${k.split("/")[1]}&key=${encodeURIComponent(k)}`, { headers: { Authorization: "Bearer " + tk } }); fotos[k] = r.ok ? URL.createObjectURL(await r.blob()) : "x"; }
     catch (_) { fotos[k] = "x"; }
-    const el = document.querySelector(`[data-foto="${CSS.escape(k)}"]`);
-    if (el && fotos[k] !== "x") { const b = document.createElement("button"); b.type = "button"; b.className = "th"; b.dataset.ver = k; b.setAttribute("aria-label", "Ver selfie"); const im = new Image(); im.src = fotos[k]; im.alt = ""; b.appendChild(im); el.replaceWith(b); }
-    else if (el) el.textContent = "—";
+    for (const el of document.querySelectorAll(`[data-foto="${CSS.escape(k)}"]`)) {
+      if (fotos[k] !== "x") { const b = document.createElement("button"); b.type = "button"; b.className = el.className; b.dataset.ver = k; b.setAttribute("aria-label", "Ver selfie"); const im = new Image(); im.src = fotos[k]; im.alt = ""; b.appendChild(im); el.replaceWith(b); }
+      else el.textContent = "—";
+    }
   };
   const cola = pend.slice(); await Promise.all([0, 1, 2, 3].map(async () => { while (cola.length) await uno(cola.shift()); }));
   bajando = 0;
+  if ([...marcas.map((m) => m.foto_key), ...delRev].some((k) => k && !fotos[k])) bajarFotos();      // llegaron más mientras tanto
 }
 function reducir(file, max, q) {
   return new Promise((ok, no) => {
@@ -401,7 +486,9 @@ function htmlReportes() {
     <div class="segtabs" role="tablist">${seg("rpPeriodo", "semana", "Semana", rp.periodo === "semana")}${seg("rpPeriodo", "mes", "Mes", rp.periodo === "mes")}</div>
     <div class="grid2f"><label class="fld"><span>${rp.periodo === "mes" ? "Mes" : "Semana del " + esc(txtRango(r))}</span><input id="rpRef" type="${rp.periodo === "mes" ? "month" : "date"}" value="${rp.periodo === "mes" ? ref.slice(0, 7) : ref}" max="${rp.periodo === "mes" ? hoy().slice(0, 7) : hoy()}"></label>
       <label class="fld"><span>Trabajador</span><select id="rpTrab"><option value="">Todos</option>${trabs.filter((t) => t.obra_id === obraId).sort((a, b) => a.nombres.localeCompare(b.nombres, "es")).map((t) => `<option value="${t.id}"${rp.trab === t.id ? " selected" : ""}>${esc(t.nombres)}</option>`).join("")}</select></label></div>
-    <div class="acts"><button class="btn sm primary" type="button" data-act="rpPdf"${rp.datos ? "" : " disabled"}>Descargar PDF</button><button class="btn sm" type="button" data-act="rpExcel"${rp.datos ? "" : " disabled"}>Descargar Excel</button></div></section>${cuerpo}`;
+    <div class="acts"><button class="btn sm primary" type="button" data-act="rpPdf"${rp.datos ? "" : " disabled"}>Descargar PDF</button><button class="btn sm" type="button" data-act="rpExcel"${rp.datos ? "" : " disabled"}>Descargar Excel</button>
+      <button class="btn sm" type="button" data-act="rpAsis"${rp.datos ? "" : " disabled"}>${confirma === "rpa" ? "Confirmar: pasar el período" : "Pasar el período a asistencia"}</button></div>
+    ${confirma === "rpa" ? `<p class="txt">Pasa a la asistencia (de donde sale el rol de pagos) todos los días del período con las horas extra aprobadas. No cambia a quien ya tenga asistencia tomada y deja fuera los días con marcaciones por revisar.</p>` : ""}</section>${cuerpo}`;
 }
 const DIA_L = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 const nombreRep = (ext) => (rp.tipo === "general" ? "Marcaciones " : "Jornada ordinaria ") + (obra().nombre || "obra").replace(/[\\/:*?"<>|]/g, "") + " " + rp.datos.desde + " a " + rp.datos.hasta + "." + ext;
@@ -651,7 +738,9 @@ async function copiar(txt) { try { await navigator.clipboard.writeText(txt); toa
 async function pasarAsistencia() {
   const { data: act } = await sb.from("asistencia").select("marcas").eq("obra_id", obraId).eq("fecha", fecha).maybeSingle();
   const m = { ...((act && act.marcas) || {}) }; let n = 0;
+  let omit = 0;
   for (const f of filas()) {
+    if (f.rev) { omit++; continue; }      // con marcaciones por revisar no pasa al rol
     const hx = f.x ? +f.x.horas : 0;
     if (m[f.id] && m[f.id].e) {      // ya tiene asistencia: solo se completa la hora extra aprobada
       if (hx && m[f.id].e !== "F" && !+m[f.id].hx) { m[f.id] = { ...m[f.id], hx }; n++; }
@@ -663,9 +752,33 @@ async function pasarAsistencia() {
     if (!e) continue;
     m[f.id] = { e, hx, cargo: f.t.cargo || "", n: f.t.nombres }; n++;
   }
-  if (!n) return toast("Nada que pasar: nadie nuevo cumple lo mínimo de la jornada.");
+  if (!n) return toast(omit ? "Nada pasó: " + omit + " con marcaciones por revisar. Apruébalas o anúlalas primero." : "Nada que pasar: nadie nuevo cumple lo mínimo de la jornada.");
   const { error } = await sb.from("asistencia").upsert({ obra_id: obraId, fecha, marcas: m, actualizado: new Date().toISOString() }, { onConflict: "obra_id,fecha" });
-  toast(error ? "No se pudo pasar: " + error.message : n + (n === 1 ? " trabajador pasó" : " trabajadores pasaron") + " a la asistencia del día");
+  toast(error ? "No se pudo pasar: " + error.message : n + (n === 1 ? " trabajador pasó" : " trabajadores pasaron") + " a la asistencia del día" + (omit ? " · " + omit + " quedan por revisar" : ""));
+}
+// Todo el período del reporte a la asistencia (de ahí lo toma el rol de pagos). No pasa los días con marcaciones por revisar.
+async function pasarPeriodo() {
+  const D = rp.datos, hy = hoy(); if (!D) return;
+  const conRev = new Set(D.marcas.filter((m) => m.estado === "revisar").map((m) => m.trabajador_id + "|" + m.fecha));
+  const { data: act, error: e0 } = await sb.from("asistencia").select("fecha,marcas").eq("obra_id", obraId).gte("fecha", D.desde).lte("fecha", D.hasta);
+  if (e0) return toast("No se pudo leer la asistencia: " + e0.message);
+  const porF = Object.fromEntries((act || []).map((a) => [a.fecha, { ...(a.marcas || {}) }])), tocadas = new Set();
+  let n = 0, omit = 0;
+  for (const r of calcReporte()) for (const d of r.dias) {
+    if (d.fecha > hy || !d.marco) continue;
+    if (conRev.has(r.t.id + "|" + d.fecha)) { omit++; continue; }
+    const m = (porF[d.fecha] = porF[d.fecha] || {}), hx = d.exApr ? Math.round((d.exApr / 60) * 100) / 100 : 0;
+    if (m[r.t.id] && m[r.t.id].e) { if (hx && m[r.t.id].e !== "F" && !+m[r.t.id].hx) { m[r.t.id] = { ...m[r.t.id], hx }; tocadas.add(d.fecha); n++; } continue; }
+    let e = "";
+    if (d.lab === true) { if (!d.prog) continue; const q = d.normal / d.prog; e = q >= 0.75 ? "P" : q >= 0.3 ? "M" : ""; }
+    else if (d.lab === null) { const h = d.normal / 60; e = h >= H_PRESENTE ? "P" : h >= H_MEDIO ? "M" : ""; }
+    if (!e) continue;
+    m[r.t.id] = { e, hx, cargo: r.t.cargo || "", n: r.t.nombres }; tocadas.add(d.fecha); n++;
+  }
+  if (!n) return toast(omit ? "Nada pasó: hay " + omit + " días con marcaciones por revisar." : "Nada nuevo que pasar en este período.");
+  const filas2 = [...tocadas].map((f) => ({ obra_id: obraId, fecha: f, marcas: porF[f], actualizado: new Date().toISOString() }));
+  const { error } = await sb.from("asistencia").upsert(filas2, { onConflict: "obra_id,fecha" });
+  toast(error ? "No se pudo pasar: " + error.message : n + " asistencias pasaron en " + filas2.length + (filas2.length === 1 ? " día" : " días") + (omit ? " · " + omit + " quedan por revisar" : ""));
 }
 function csv() {
   const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
@@ -713,19 +826,43 @@ document.addEventListener("click", async (e) => {
   const reg = e.target.closest("[data-reg]"); if (reg) { fotoPara = reg.dataset.reg; return; }   // el <label> abre la cámara
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.ver) { const u = fotos[b.dataset.ver]; if (u) { $("#visor").innerHTML = `<img src="${u}" alt="Selfie de la marcación">`; $("#visor").hidden = false; } return; }
-  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; edH = null; imp = null; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); if (tab === "reportes") cargarReporte(); return; }
+  if (b.dataset.irdia || (b.dataset.obra && !b.dataset.tab)) {      // ir a una obra (y a un día) desde el tablero o la bandeja
+    if (b.dataset.irdia) fecha = b.dataset.irdia;
+    tab = "dia"; confirma = ""; if (b.dataset.obra && b.dataset.obra !== obraId && obras.some((o) => o.id === b.dataset.obra)) { obraId = b.dataset.obra; $("#obraSel").value = obraId; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} rp.datos = null; }
+    window.scrollTo(0, 0); return cargarObra();
+  }
+  if (b.dataset.tab) { tab = b.dataset.tab; confirma = ""; manual = false; edH = null; imp = null; render(); window.scrollTo(0, 0); if (tab === "enlaces" && !servicio) cargarServicio(); if (tab === "reportes") cargarReporte(); if (tab === "revisar") cargarRevisar(); return; }
   if (b.dataset.dia) { const f = sumar(fecha, +b.dataset.dia); if (f > hoy()) return; fecha = f; confirma = ""; return cargarDia(); }
   const pedir = (k) => { if (confirma !== k) { confirma = k; render(); return true; } confirma = ""; return false; };
   if (b.dataset.est) {
-    const id = b.dataset.id, m = marcas.find((x) => x.id === id); if (!m) return;
-    if (b.dataset.est === "anulada" && m.estado === "ok" && pedir("an" + id)) return;
+    const id = b.dataset.id, m = marcas.find((x) => x.id === id), mr = (porRev || []).find((x) => x.id === id); if (!m && !mr) return;
+    if (b.dataset.est === "anulada" && m && m.estado === "ok" && pedir("an" + id)) return;
+    b.disabled = true;
     const { error } = await sb.from("marcaciones").update({ estado: b.dataset.est, revisado_por: user.id, revisado: new Date().toISOString() }).eq("id", id);
     if (error) return toast("No se pudo guardar: " + error.message);
-    m.estado = b.dataset.est; confirma = ""; render(); return;
+    if (m) m.estado = b.dataset.est;
+    if (porRev) { if (b.dataset.est === "revisar") cargarRevisar(); else porRev = porRev.filter((x) => x.id !== id); }
+    if (tab === "revisar") toast(b.dataset.est === "ok" ? "Aprobada" : "Anulada");
+    confirma = ""; render(); return;
   }
   const a = b.dataset.act, id = b.dataset.id;
-  if (a !== "asistencia" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && confirma) confirma = "";
-  if (a === "refrescar") return cargarDia();
+  if (a !== "asistencia" && a !== "rpAsis" && a !== "revTodas" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && confirma) confirma = "";
+  if (a === "refrescar") { cargarRevisar(); return cargarDia(); }
+  if (a === "revRefrescar") return cargarRevisar();
+  if (a === "revTodas") {
+    if (pedir("rt")) return;
+    const ids = porRev.map((x) => x.id); b.disabled = true;
+    const { error } = await sb.from("marcaciones").update({ estado: "ok", revisado_por: user.id, revisado: new Date().toISOString() }).in("id", ids);
+    if (error) return toast("No se pudo aprobar: " + error.message);
+    marcas.forEach((x) => { if (ids.includes(x.id)) x.estado = "ok"; }); porRev = []; toast(ids.length + " aprobadas"); return render();
+  }
+  if (a === "rpAsis") { if (pedir("rpa")) return; b.disabled = true; await pasarPeriodo(); return render(); }
+  if (a === "movil") {
+    const t = trabs.find((x) => x.id === id); if (!t) return;
+    const { error } = await sb.from("trabajadores").update({ movil: !t.movil }).eq("id", id);
+    if (error) return toast("No se pudo guardar: " + error.message);
+    t.movil = !t.movil; toast(t.movil ? "Ahora puede marcar en cualquier obra con zona" : "Marca solo en esta obra"); return render();
+  }
   if (a === "rpTipo") { rp.tipo = b.dataset.v; return render(); }
   if (a === "rpPeriodo") { rp.periodo = b.dataset.v; return cargarReporte(); }
   if (a === "rpExcel") return excelReporte();
@@ -816,9 +953,10 @@ document.addEventListener("click", async (e) => {
     const c = $("#zCoord").value.split(/[,;\s]+/).filter(Boolean).map(Number), r = Math.round(Number($("#zRadio").value));
     if (c.length !== 2 || !c.every(Number.isFinite) || Math.abs(c[0]) > 90 || Math.abs(c[1]) > 180) return toast("Escribe las coordenadas como latitud, longitud. Ejemplo: -2.8974, -79.0045");
     if (!(r >= 20 && r <= 2000)) return toast("El radio debe estar entre 20 y 2000 metros.");
-    const { error } = await sb.from("obras").update({ lat: c[0], lng: c[1], radio_m: r }).eq("id", obraId);
+    const pv = $("#zVida").checked;
+    const { error } = await sb.from("obras").update({ lat: c[0], lng: c[1], radio_m: r, prueba_vida: pv }).eq("id", obraId);
     if (error) return toast("No se pudo guardar: " + error.message);
-    Object.assign(obra(), { lat: c[0], lng: c[1], radio_m: r }); toast("Zona guardada"); return render();
+    Object.assign(obra(), { lat: c[0], lng: c[1], radio_m: r, prueba_vida: pv }); toast("Zona guardada"); return render();
   }
   if (a === "crearQ") { if (await ponerQuiosco(nuevoToken())) render(); return; }
   if (a === "renovarQ") { if (pedir("rq")) return; if (await ponerQuiosco(nuevoToken())) toast("Enlace renovado. Ábrelo de nuevo en el equipo de la obra."); return render(); }
@@ -843,10 +981,10 @@ document.addEventListener("click", async (e) => {
   let saved = ""; try { saved = localStorage.getItem("dlv-obra") || ""; } catch (_) {}
   const qs = new URLSearchParams(location.search);
   obraId = (obras.find((o) => o.id === (qs.get("obra") || saved)) || obras[0] || {}).id || "";
-  if (["dia", "horarios", "reportes", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
+  if (["dia", "revisar", "horarios", "reportes", "enlaces", "zona"].includes(qs.get("tab"))) tab = qs.get("tab");
   $("#obraSel").innerHTML = obras.length ? obras.map((o) => `<option value="${esc(o.id)}"${o.id === obraId ? " selected" : ""}>${esc(o.nombre)}</option>`).join("") : `<option value="">Sin obras asignadas</option>`;
   await cargarObra();
-  if (tab === "enlaces") cargarServicio();
+  cargarServicio(); cargarRevisar();
   if (tab === "reportes") cargarReporte();
 })();
 })();

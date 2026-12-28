@@ -65,3 +65,22 @@
 .errs{margin:0;padding-left:18px;font-size:.84rem;color:var(--bad);display:flex;flex-direction:column;gap:3px}
 .segtabs.cinco{grid-template-columns:repeat(5,1fr)}
 .segtabs.cinco button{font-size:.8rem;padding-inline:2px}
+/* mejoras dic 2026: bandeja de revisión, tablero, pendientes de configuración */
+.segtabs.seis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.segtabs.seis button{font-size:.8rem;padding-inline:2px}
+.segtabs button.conpend{color:var(--bad)!important;font-weight:700!important}
+.tot3.tot4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tot4 b{font-size:1.35rem}
+.alertbar .btn{margin-top:6px;align-self:flex-start}
+.todas summary{cursor:pointer;list-style:none}
+.todas summary h2{display:inline}
+.todas[open] summary{margin-bottom:8px}
+.revc{display:flex;flex-direction:column;gap:8px}
+.revc .par{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.revc figure{margin:0;display:flex;flex-direction:column;gap:3px}
+.revc figcaption{font-size:.72rem;color:var(--muted);text-align:center}
+.th.g{width:100%;aspect-ratio:1/1;height:auto;border-radius:10px;background:var(--soft);border:0;padding:0;display:grid;place-items:center;font-size:.75rem;color:var(--muted);overflow:hidden}
+.th.g img{width:100%;height:100%;object-fit:cover;display:block}
+.revc .mot{font-size:.86rem;color:var(--warn);font-weight:600}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:.86rem;line-height:1.35;margin:4px 0}
+.chk input{margin-top:3px;flex:0 0 auto}

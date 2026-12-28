@@ -14,6 +14,7 @@ import * as push from "./functions/api/push.js";
 import * as maquinaria from "./functions/api/maquinaria.js";
 import * as maq from "./functions/api/maq.js";
 import * as verificar from "./functions/v/[[ruta]].js";
+import { tareas } from "./lib/marcacion-tareas.js";
 
 const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq };
 
@@ -38,5 +39,9 @@ export default {
     }
     if (p.startsWith("/api/")) return Response.json({ error: "Ruta no encontrada" }, { status: 404 });
     return env.ASSETS.fetch(request);
+  },
+  // Tareas automáticas (cada 10 minutos): servicio de rostros despierto, salidas olvidadas y resumen diario de la marcación
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(tareas(env, new Date(event.scheduledTime)).catch(() => null));
   },
 };

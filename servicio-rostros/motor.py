@@ -12,6 +12,8 @@ import numpy as np
 MODELOS = os.environ.get("MODELOS", "/modelos")
 UMBRAL = float(os.environ.get("UMBRAL", "0.363"))        # similitud coseno mínima para "es la misma persona" (valor de referencia de OpenCV para SFace)
 CARA_MIN = int(os.environ.get("CARA_MIN", "70"))         # ancho mínimo de la cara, en píxeles, para tomarla en cuenta
+GIRO_MIN = float(os.environ.get("GIRO_MIN", "0.20"))     # prueba de vida: cuánto debe desplazarse la nariz (en distancias entre ojos) al girar la cabeza
+GIRO_MISMA = float(os.environ.get("GIRO_MISMA", "0.22"))  # similitud mínima entre la foto de frente y la girada (de perfil baja, por eso es menor que UMBRAL)
 USAR_YOLO = os.environ.get("YOLO", "no").strip().lower() in ("si", "sí", "1", "true", "yes")
 YOLO_MODELO = os.environ.get("YOLO_MODELO", "yolo11n.pt")
 EPP_MODELO = os.environ.get("EPP_MODELO", "")            # pesos propios de casco y chaleco (por ejemplo /modelos/epp.pt)
@@ -37,7 +39,7 @@ def cargar():
 
 
 def estado():
-    return {"ok": _rec is not None, "motor": MOTOR, "yolo": _yolo is not None, "epp": _epp is not None, "umbral": UMBRAL}
+    return {"ok": _rec is not None, "motor": MOTOR, "yolo": _yolo is not None, "epp": _epp is not None, "umbral": UMBRAL, "vida": True}
 
 
 def decodificar(b64):
@@ -75,6 +77,35 @@ def similitud(a, b):
     return float(_rec.match(a, b, cv2.FaceRecognizerSF_FR_COSINE))
 
 
+def giro_de(cara):
+    """Cuánto está girada la cabeza: posición de la nariz respecto al centro de los ojos, medida en distancias entre ojos.
+    Cerca de 0 = de frente; el signo indica hacia qué lado. YuNet entrega: caja (0-3), ojo, ojo, nariz, boca, boca (4-13)."""
+    ox1, oy1, ox2, oy2, nx = float(cara[4]), float(cara[5]), float(cara[6]), float(cara[7]), float(cara[8])
+    d = ((ox2 - ox1) ** 2 + (oy2 - oy1) ** 2) ** 0.5
+    return (nx - (ox1 + ox2) / 2) / d if d > 1 else 0.0
+
+
+def prueba_vida(img, cara, v, b64_girada):
+    """Compara la selfie de frente con una segunda foto tomada un momento después, con la cabeza girada.
+    Una foto impresa o en otra pantalla no puede girar: pasa si la nariz se desplazó y sigue siendo la misma persona."""
+    sal = {"ok": False, "frente": round(giro_de(cara), 3), "girada": None, "cambio": None, "misma": None, "motivo": ""}
+    img2 = decodificar(b64_girada)
+    cs2 = caras(img2) if img2 is not None else []
+    if not cs2:
+        sal["motivo"] = "sin cara en la segunda foto"
+        return sal
+    sal["girada"] = round(giro_de(cs2[0]), 3)
+    sal["cambio"] = round(abs(sal["girada"] - sal["frente"]), 3)
+    sal["misma"] = round(similitud(v, vector(img2, cs2[0])), 4)
+    if sal["cambio"] < GIRO_MIN:
+        sal["motivo"] = "no giró la cabeza"
+    elif sal["misma"] < GIRO_MISMA:
+        sal["motivo"] = "la segunda foto es de otra persona"
+    else:
+        sal["ok"] = True
+    return sal
+
+
 def negativa(nombre):
     """Clases del tipo 'no-hardhat' o 'sin casco'."""
     return nombre.startswith(("no", "sin"))
@@ -103,8 +134,9 @@ def yolo(img):
     return personas, epp
 
 
-def analizar(b64, registrado=None):
-    """Analiza una selfie. `registrado` es el vector guardado del trabajador (lista de números) o None."""
+def analizar(b64, registrado=None, b64_girada=None):
+    """Analiza una selfie. `registrado` es el vector guardado del trabajador (lista de números) o None.
+    `b64_girada` es la segunda foto de la prueba de vida (cabeza girada) o None."""
     img = decodificar(b64)
     if img is None:
         return None
@@ -118,5 +150,7 @@ def analizar(b64, registrado=None):
             if ref.shape == v.shape:
                 sal["score"] = round(similitud(ref, v), 4)
                 sal["coincide"] = sal["score"] >= UMBRAL
+        if b64_girada:
+            sal["giro"] = prueba_vida(img, cs[0], v, b64_girada)
     sal["personas"], sal["epp"] = yolo(img)
     return sal

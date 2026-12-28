@@ -5,6 +5,10 @@ name = "dlv-plataforma"
 main = "plataforma.js"
 compatibility_date = "2026-10-01"
 
+# Tareas automáticas de la marcación (lib/marcacion-tareas.js): cada 10 minutos
+[triggers]
+crons = ["*/10 * * * *"]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

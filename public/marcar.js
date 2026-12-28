@@ -110,6 +110,7 @@ function consulta(it) {
   if (it.modo === "quiosco") q.set("trabajador", it.trabajador.id);
   if (it.lat !== null && it.lat !== undefined) { q.set("lat", it.lat.toFixed(6)); q.set("lng", it.lng.toFixed(6)); q.set("acc", String(Math.round(it.acc || 0))); }
   if (it.falso) q.set("falso", "1");
+  if (it.blob2) q.set("corte", String(it.blob.size));
   return "?" + q.toString();
 }
 async function sincronizar(forzar) {
@@ -145,9 +146,12 @@ const gpsFresco = () => gps.estado === "ok" && Date.now() - gps.t < 120000;
 function htmlGps() {
   const o = ctx.obra;
   if (gpsFresco()) {
-    if (o.lat === null || o.lng === null) return `<span class="pastilla ok">Ubicación leída</span>`;
-    const d = dist(gps.lat, gps.lng, o.lat, o.lng), fuera = d > (o.radio_m || 100) + Math.min(gps.acc || 0, 50);
-    return `<span class="pastilla ${fuera ? "mal" : "ok"}">${fuera ? "Fuera de la zona" : "En la obra"}</span><span class="sub">${metros(d)} del centro · precisión ${metros(gps.acc || 0)}</span>`;
+    const mide = (x) => { const d = x.lat === null || x.lng === null ? null : dist(gps.lat, gps.lng, x.lat, x.lng); return { x, d, fuera: d !== null && d > (x.radio_m || 100) + Math.min(gps.acc || 0, 50) }; };
+    let z = mide(o);
+    // personal móvil: vale estar dentro de cualquier otra obra con zona
+    if (z.fuera || z.d === null) { const c = (ctx.otras || []).map(mide).filter((y) => y.d !== null && !y.fuera).sort((a, b) => a.d - b.d)[0]; if (c) z = c; }
+    if (z.d === null) return `<span class="pastilla ok">Ubicación leída</span>`;
+    return `<span class="pastilla ${z.fuera ? "mal" : "ok"}">${z.fuera ? "Fuera de la zona" : z.x === o ? "En la obra" : "En " + esc(z.x.nombre)}</span><span class="sub">${metros(z.d)} del centro · precisión ${metros(gps.acc || 0)}</span>`;
   }
   if (gps.estado === "negado") return `<span class="pastilla mal">Ubicación bloqueada</span>`;
   if (gps.estado === "sin") return `<span class="pastilla av">Sin señal de GPS</span>`;
@@ -160,7 +164,9 @@ async function ubicacionFalsa() {
 }
 
 /* ---------- pantallas ---------- */
-const conVivo = () => nativo && !sinVivo && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// Cámara en vivo: siempre en la app; en el navegador, cuando la obra pide prueba de vida (girar la cabeza)
+const pideVida = () => !!(ctx && ctx.vida && elegido && elegido.rostro && !sinRed);
+const conVivo = () => (nativo || pideVida()) && !sinVivo && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 // Botón que abre la cámara: en la app, cámara en vivo dentro de la pantalla; en el navegador, la cámara del teléfono
 const btnSelfie = (texto) => (conVivo() ? `<button type="button" class="btn pri" data-act="camara">${texto}</button>` : `<label for="cam" class="btn pri">${texto}</label>`);
 function htmlAvisos() {
@@ -224,7 +230,8 @@ function vHoja() {
     h = `<h2>${esc(t.nombre)}</h2><p class="sub">${esc(t.cargo)}</p><p class="grande">Vas a marcar tu ${t.siguiente}</p>
       ${btnSelfie("Tomar selfie y marcar " + t.siguiente)}<button type="button" class="btn" data-act="cerrar">No soy yo</button>`;
   } else if (hoja.tipo === "camara") {
-    h = `<h2>${esc(elegido.nombre)}</h2><video id="vivo" autoplay playsinline muted></video>
+    h = `<h2>${esc(elegido.nombre)}</h2><div class="marco"><video id="vivo" autoplay playsinline muted></video><p class="guia" id="guia" hidden></p></div>
+      ${pideVida() ? `<p class="sub" id="guiaTxt">Mira de frente y toca el botón. Después te pediremos <b>girar la cabeza</b> hacia un lado.</p>` : ""}
       <button type="button" class="btn pri" data-act="foto">Tomar la foto y marcar ${elegido.siguiente}</button><button type="button" class="btn" data-act="cerrar">Cancelar</button>`;
   } else if (hoja.tipo === "enviando") {
     h = `<p class="grande">Registrando tu marcación…</p><p class="sub">No cierres esta pantalla.</p>`;
@@ -233,6 +240,7 @@ function vHoja() {
     h = `${hoja.url ? `<img src="${hoja.url}" alt="Tu selfie">` : ""}<span class="signo ${rev || gu ? "av" : ""}" aria-hidden="true">${gu ? "↑" : rev ? "!" : "✓"}</span>
       <p class="hora">${hora(r.momento)}</p><p class="grande">${r.tipo === "entrada" ? "Entrada" : "Salida"} ${gu ? "guardada en el teléfono" : "registrada"}</p><p class="sub">${esc(r.nombre)}</p>
       ${gu ? `<p class="aviso" style="text-align:left">No hay señal. Se enviará sola cuando vuelva la conexión y quedará para revisión del residente.</p>` : rev ? `<p class="aviso" style="text-align:left">Queda para revisión del residente: ${esc(r.motivos.join(" · ").toLowerCase())}.</p>` : ""}
+      ${r.obra && ctx && r.obra !== ctx.obra.nombre ? `<p class="sub">Registrada en ${esc(r.obra)}</p>` : ""}
       ${r.atraso_min ? `<p class="aviso" style="text-align:left">Llegaste ${r.atraso_min} min después de tu hora de entrada.</p>` : ""}
       <button type="button" class="btn pri" data-act="cerrar">Listo</button>`;
   } else if (hoja.tipo === "fallo") {
@@ -254,13 +262,13 @@ function render() {
 }
 
 /* ---------- selfie ---------- */
-function aJpeg(fuente, ancho, alto) {
+function aJpeg(fuente, ancho, alto, max = 720, q = 0.72) {
   return new Promise((ok, no) => {
     try {
-      const k = Math.min(1, 720 / Math.max(ancho, alto)), c = document.createElement("canvas");
+      const k = Math.min(1, max / Math.max(ancho, alto)), c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(ancho * k)); c.height = Math.max(1, Math.round(alto * k));
       c.getContext("2d").drawImage(fuente, 0, 0, c.width, c.height);
-      c.toBlob((b) => (b ? ok(b) : no(new Error("foto"))), "image/jpeg", 0.72);
+      c.toBlob((b) => (b ? ok(b) : no(new Error("foto"))), "image/jpeg", q);
     } catch (e) { no(e); }
   });
 }
@@ -287,12 +295,23 @@ async function abrirCamara() {
 async function fotoDelVideo() {
   const v = $("#vivo");
   if (!v || !v.videoWidth) return;
-  let blob;
+  if (hoja && hoja.tomando) return;      // ya se está tomando
+  if (hoja) hoja.tomando = true;
+  let blob, blob2 = null;
   try { blob = await aJpeg(v, v.videoWidth, v.videoHeight); } catch (_) { apagarCamara(); hoja = { tipo: "fallo", msg: "No se pudo tomar la foto. Intenta de nuevo." }; return render(); }
-  apagarCamara(); tomada(blob);
+  // Prueba de vida: segunda foto, un momento después, con la cabeza girada (una foto impresa no puede girar)
+  if (pideVida()) {
+    const g = $("#guia"), bt = document.querySelector('[data-act="foto"]'), tx = $("#guiaTxt");
+    if (bt) bt.disabled = true;
+    if (tx) tx.textContent = "Mantén la cabeza girada hasta que termine la cuenta.";
+    for (let n = 3; n >= 1; n--) { if (g) { g.hidden = false; g.innerHTML = `Gira la cabeza hacia un lado<b>${n}</b>`; } await new Promise((ok) => setTimeout(ok, 800)); }
+    if (!hoja || hoja.tipo !== "camara" || !flujo) return;      // canceló mientras tanto
+    try { blob2 = await aJpeg(v, v.videoWidth, v.videoHeight, 560, 0.6); } catch (_) { blob2 = null; }
+  }
+  apagarCamara(); tomada(blob, blob2);
 }
-function tomada(blob) {
-  pendiente = { id: uuid(), token, modo: ctx.modo, blob, trabajador: { id: elegido.id, nombre: elegido.nombre }, tipo: elegido.siguiente, tomada: new Date(Date.now() + desfase).toISOString(),
+function tomada(blob, blob2) {
+  pendiente = { id: uuid(), token, modo: ctx.modo, blob, blob2: blob2 || null, trabajador: { id: elegido.id, nombre: elegido.nombre }, tipo: elegido.siguiente, tomada: new Date(Date.now() + desfase).toISOString(),
     lat: gpsFresco() ? gps.lat : null, lng: gpsFresco() ? gps.lng : null, acc: gpsFresco() ? gps.acc : null, falso: false, url: URL.createObjectURL(blob) };
   enviar();
 }
@@ -310,14 +329,14 @@ async function enviar() {
   hoja = { tipo: "enviando" }; vHoja();
   if (p.lat !== null && !p.falso) p.falso = await ubicacionFalsa();
   try {
-    const r = await api("POST", consulta(p), p.blob);
+    const r = await api("POST", consulta(p), p.blob2 ? new Blob([p.blob, p.blob2], { type: "image/jpeg" }) : p.blob);
     pendiente = null; mostrarListo(r, p.url);
     await cargar();
   } catch (e) {
     if (e.red && bd) {
       // sin señal: queda en el teléfono y se envía después
       try {
-        const { url, ...it } = p; await tx("readwrite", (s) => s.put(it)); await leerCola();
+        const { url, blob2, ...it } = p; await tx("readwrite", (s) => s.put(it)); await leerCola();
         pendiente = null; sinRed = true; aplicarCola();
         mostrarListo({ guardada: true, tipo: p.tipo, momento: p.tomada, nombre: p.trabajador.nombre, estado: "revisar", motivos: [] }, url);
         return render();

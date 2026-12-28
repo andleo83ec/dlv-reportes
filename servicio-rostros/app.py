@@ -1,7 +1,7 @@
 """Servicio de rostros DLV. Lo llama la plataforma (Worker de Cloudflare), nunca el teléfono del trabajador.
 
   GET  /salud      -> estado del servicio
-  POST /analizar   { "imagen": "<JPEG en base64>", "vector": [..] opcional } -> caras, vector, score, coincide, personas, epp
+  POST /analizar   { "imagen": "<JPEG en base64>", "vector": [..] opcional, "imagen2": "<JPEG>" opcional (prueba de vida) } -> caras, vector, score, coincide, personas, epp
 
 Todas las llamadas llevan el encabezado X-Clave con el valor de la variable ROSTROS_CLAVE.
 No guarda fotos ni vectores: recibe, calcula y responde.
@@ -38,6 +38,7 @@ def autorizar(clave):
 class Pedido(BaseModel):
     imagen: str
     vector: Optional[List[float]] = None
+    imagen2: Optional[str] = None      # prueba de vida: segunda foto, con la cabeza girada
 
 
 @app.get("/salud")
@@ -49,9 +50,9 @@ def salud(x_clave: str = Header(default="")):
 @app.post("/analizar")
 def analizar(p: Pedido, x_clave: str = Header(default="")):
     autorizar(x_clave)
-    if len(p.imagen) > 4_000_000:
+    if len(p.imagen) > 4_000_000 or (p.imagen2 and len(p.imagen2) > 4_000_000):
         raise HTTPException(status_code=413, detail="Imagen demasiado grande")
-    r = motor.analizar(p.imagen, p.vector)
+    r = motor.analizar(p.imagen, p.vector, p.imagen2)
     if r is None:
         raise HTTPException(status_code=400, detail="No es una imagen")
     return r
