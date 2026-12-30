@@ -38,7 +38,7 @@
   const GRUPOS = [
     { h: "", it: [["/", "Inicio", "inicio"], ["/tablero", "Tablero", "tablero"]] },
     { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/cde", "Planos y documentos", "planos"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
-    { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/marcacion", "Marcación", "marcacion"], ["/documentos", "Documentos", "docs"]] },
+    { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/marcacion", "Marcación", "marcacion"], ["/usuarios", "Usuarios", "personal", true], ["/documentos", "Documentos", "docs"]] },
     { h: "Comercial", it: [["/propuestas", "Propuestas", "propuestas", true]] }
   ];
   const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k] || ""}</svg>`;

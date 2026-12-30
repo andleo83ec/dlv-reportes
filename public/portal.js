@@ -158,7 +158,19 @@ function renderLogin(m) {
     <label class="fld" for="lPass"><span>Clave</span><input id="lPass" type="password" autocomplete="current-password" required></label>
     <span class="err" id="lErr"></span>
     <button class="btn primary" type="submit" id="lBtn">Entrar</button>
+    <button class="btn sm ghost" type="button" data-act="olvide">Olvidé mi clave</button>
   </form>`;
+}
+// Cambiar la clave propia (también llega aquí quien abre el enlace de «Olvidé mi clave»)
+function abrirClave(recupera) {
+  $("#sheetRoot").innerHTML = `<div class="sheet" id="sheet"><form class="sheet-card" id="claveForm" role="dialog" aria-label="Cambiar mi clave">
+    <h2>${recupera ? "Escribe tu clave nueva" : "Cambiar mi clave"}</h2>
+    <label class="fld" for="cNueva"><span>Clave nueva (mínimo 8 caracteres)</span><input id="cNueva" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="fld" for="cOtra"><span>Repítela</span><input id="cOtra" type="password" autocomplete="new-password" minlength="8" required></label>
+    <span class="err" id="cErr"></span>
+    <div class="acts"><button class="btn primary" type="submit" id="cBtn">Guardar clave</button><button class="btn" type="button" data-act="cerrar">Cancelar</button></div>
+  </form></div>`;
+  $("#cNueva").focus();
 }
 
 /* ---------- edición (solo admin) ---------- */
@@ -211,6 +223,15 @@ async function borrar() {
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (e.target.id === "progForm") return guardarForm();
+  if (e.target.id === "claveForm") {
+    const a = $("#cNueva").value, b2 = $("#cOtra").value, bt = $("#cBtn");
+    if (a.length < 8) { $("#cErr").textContent = "Usa al menos 8 caracteres."; return; }
+    if (a !== b2) { $("#cErr").textContent = "Las dos claves no son iguales."; return; }
+    bt.disabled = true;
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) { $("#cErr").textContent = /different|same/i.test(error.message) ? "Esa es tu clave actual: escribe una distinta." : "No se pudo cambiar: " + error.message; bt.disabled = false; return; }
+    $("#sheetRoot").innerHTML = ""; toast("Clave cambiada"); return;
+  }
   if (e.target.id !== "loginForm") return;
   const b = $("#lBtn"); b.disabled = true; b.textContent = "Entrando…"; $("#lErr").textContent = "";
   const { error } = await sb.auth.signInWithPassword({ email: $("#lEmail").value.trim(), password: $("#lPass").value });
@@ -226,6 +247,15 @@ document.addEventListener("click", async (e) => {
   if (e.target.id === "sheet") { $("#sheetRoot").innerHTML = ""; form = null; return; }
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "btnSalir") { await sb.auth.signOut(); return; }
+  if (b.id === "btnClave") return abrirClave(false);
+  if (b.dataset.act === "olvide") {
+    const correo = $("#lEmail").value.trim();
+    if (!correo) { $("#lErr").textContent = "Escribe tu correo arriba y vuelve a tocar «Olvidé mi clave»."; return; }
+    b.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail(correo, { redirectTo: location.origin + "/" });
+    $("#lErr").textContent = error ? "No se pudo enviar el correo. Pide al administrador una clave nueva." : "Si ese correo tiene usuario, te llegó un enlace para poner una clave nueva. Revisa también el correo no deseado.";
+    b.disabled = false; return;
+  }
   if (b.dataset.icono && form) { form.icono = b.dataset.icono; document.querySelectorAll(".icon-opt").forEach((x) => x.setAttribute("aria-pressed", x.dataset.icono === form.icono)); return; }
   if (b.dataset.edit) return abrirForm(programas.find((p) => p.id === b.dataset.edit));
   if (b.dataset.nuevo !== undefined) return abrirForm(null, b.dataset.nuevo || "");
@@ -258,6 +288,6 @@ async function entrar(session) {
   }
   const { data: { session } } = await sb.auth.getSession();
   await entrar(session);
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === "SIGNED_IN" && !user) entrar(s); if (ev === "SIGNED_OUT") entrar(null); });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === "SIGNED_IN" && !user) entrar(s); if (ev === "SIGNED_OUT") entrar(null); if (ev === "PASSWORD_RECOVERY") { if (!user) entrar(s).then(() => abrirClave(true)); else abrirClave(true); } });
 })();
 })();

@@ -13,10 +13,11 @@ import * as oficios from "./functions/api/oficios.js";
 import * as push from "./functions/api/push.js";
 import * as maquinaria from "./functions/api/maquinaria.js";
 import * as maq from "./functions/api/maq.js";
+import * as usuarios from "./functions/api/usuarios.js";
 import * as verificar from "./functions/v/[[ruta]].js";
 import { tareas } from "./lib/marcacion-tareas.js";
 
-const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq };
+const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq, "/api/usuarios": usuarios };
 
 function manejador(mod, metodo) {
   const m = metodo.charAt(0) + metodo.slice(1).toLowerCase();

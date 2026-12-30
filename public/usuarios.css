@@ -1,0 +1,9 @@
+.u-form{display:grid;gap:10px}
+.u-form .fld input,.u-form .fld select{width:100%}
+.u-obras{display:flex;flex-wrap:wrap;gap:6px}
+.u-obras label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:.84rem;cursor:pointer;background:var(--surface)}
+.u-obras input{margin:0}
+.u-clave{display:flex;gap:6px}
+.u-clave input{flex:1;min-width:0}
+.u-nota{font-size:.82rem;color:var(--muted)}
+.pers.off{opacity:.6}
