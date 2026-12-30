@@ -5,6 +5,14 @@ name = "dlv-plataforma"
 main = "plataforma.js"
 compatibility_date = "2026-10-01"
 
+# Dirección propia: www.dlvconstructora.com (el DNS del dominio está en Cloudflare; el dominio sigue registrado en Hostinger).
+# La dirección de workers.dev se mantiene para los enlaces y apps ya repartidos.
+workers_dev = true
+routes = [
+  { pattern = "www.dlvconstructora.com", custom_domain = true },
+  { pattern = "dlvconstructora.com", custom_domain = true },
+]
+
 # Tareas automáticas de la marcación (lib/marcacion-tareas.js): cada 10 minutos
 [triggers]
 crons = ["*/10 * * * *"]
