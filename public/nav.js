@@ -15,6 +15,7 @@
     inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
     tablero: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
     reporte: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3"/><path d="M9 11h6M9 15h4"/>',
+    lookahead: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h5M11 17.5h6"/>',
     visor: '<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>',
     planilla: '<path d="M4 4h16v16H4z"/><path d="M4 9h16M4 14h16M10 9v11"/>',
     sub: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.8c1.6.7 2.6 2.4 3 5.2"/>',
@@ -38,7 +39,7 @@
   };
   const GRUPOS = [
     { h: "", it: [["/", "Inicio", "inicio"], ["/tablero", "Tablero", "tablero"]] },
-    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/cde", "Planos y documentos", "planos"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/cortes", "Cortes de hierro", "cortes"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
+    { h: "Obra", it: [["/reportes", "Reporte diario", "reporte"], ["/lookahead", "Lookahead", "lookahead"], ["/cde", "Planos y documentos", "planos"], ["/visor", "Visor 3D y avance", "visor"], ["/armado", "Control de armado", "armado"], ["/cortes", "Cortes de hierro", "cortes"], ["/hormigon", "Control de hormigón", "hormigon"], ["/planos", "Planos por elemento", "planos"], ["/planillas", "Estado de pago", "planilla"], ["/subcontratos", "Subcontratos", "sub"], ["/maquinaria", "Maquinaria y volquetes", "maquinaria"], ["/rdi", "RDI y actas", "rdi"], ["/oficios", "Oficios", "oficio"], ["/ciclo", "Inicio y cierre", "ciclo"]] },
     { h: "Gestión", it: [["/costos", "Control de costos", "costos"], ["/compras", "Compras", "compras"], ["/facturas", "Facturas SRI", "facturas", true], ["/personal", "Personal", "personal"], ["/marcacion", "Marcación", "marcacion"], ["/usuarios", "Usuarios", "personal", true], ["/documentos", "Documentos", "docs"]] },
     { h: "Comercial", it: [["/propuestas", "Propuestas", "propuestas", true]] }
   ];
