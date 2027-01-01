@@ -14,6 +14,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/oficios` | Oficios numerados por obra con la plantilla DLV, redacción con Claude, firma electrónica y verificación por QR |
 | `/tablero` | Tablero gerencial de todas las obras e informe semanal en PDF |
 | `/armado` | Control de armado: acero de refuerzo por elemento, nivel y marca; registro en obra con fotos, comparación con el modelo, Excel e informe PDF |
+| `/comparar` | Comparar planos: qué cambió entre dos versiones en PDF (líneas, textos y cotas), con zonas numeradas e informe A3 |
 | `/lookahead` | Lookahead: actividades de las próximas semanas, restricciones, plan semanal y PPC con causas; carga desde Excel y PDF de reunión |
 | `/cortes` | Cortes de hierro: plan de corte de varillas con el menor desperdicio desde la planilla de armado o una lista, usando primero los retazos; PDF para taller y Excel |
 | `/planos` | Planos por elemento: láminas de despiece de cada elemento junto a su avance de armado y de hormigón, con enlaces a los dos controles |
@@ -49,6 +50,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/comparar.sql` | Agrega «Comparar planos» al menú (no crea tablas) | Después de `portal.sql` |
 | `supabase/lookahead.sql` | Lookahead (actividades, restricciones y compromisos) | Después de `portal.sql` y `cde.sql` |
 | `supabase/cortes.sql` | Cortes de hierro (planes guardados y retazos) | Después de `armado.sql` y `cde.sql` |
 | `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
@@ -393,3 +395,10 @@ Alertas: viaje repetido (misma placa en menos de 20 min), placa no registrada, m
 2. En cada actividad anota sus restricciones y quién las libera. Una actividad con restricciones abiertas no se puede comprometer; la regla también está en la base.
 3. En **Plan** compromete la semana y, al cierre, marca cumplida o no cumplida con su causa.
 4. **PPC** muestra el cumplimiento por semana, las causas ordenadas y el resultado por responsable. Un compromiso cerrado solo lo borra el administrador.
+
+## Comparar planos (`/comparar`)
+
+1. Elige el PDF anterior y el nuevo, o abre **Ver qué cambió** en una revisión de Planos y documentos.
+2. Empareja las láminas por su contenido y alinea cada dibujo con los textos que se repiten, aunque cambien el tamaño de hoja o la escala. En rojo lo que estaba antes, en azul lo nuevo.
+3. Los archivos se comparan en el equipo de cada persona; no se suben ni se guardan. Solo PDF. Los planos escaneados se comparan hoja sobre hoja, con menos precisión.
+4. El motor es propio (`public/comparar-motor.js`) y usa pdf.js para leer los PDF.

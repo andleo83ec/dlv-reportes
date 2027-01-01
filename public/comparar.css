@@ -1,0 +1,25 @@
+/* Comparador de planos: visor con arrastre y zoom, leyenda de colores y lista de zonas */
+.cp-v{position:relative;height:62vh;min-height:320px;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fff;touch-action:none;cursor:grab}
+.cp-v:active{cursor:grabbing}
+.cp-v canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+.cp-n{position:absolute;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#d9730d;color:#fff;font-size:.78rem;font-weight:600;display:flex;align-items:center;justify-content:center;border:2px solid #fff;transform:translate(-50%,-50%);font-family:inherit;cursor:pointer}
+.cp-n.on{background:var(--navy);z-index:2}
+.cp-z{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
+.cp-z .btn{min-width:44px;min-height:44px;background:#fff;color:#2b313b}
+.cp-ley{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:.84rem;color:var(--muted)}
+.cp-ley i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.cp-l{display:flex;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;font:inherit;color:inherit;cursor:pointer}
+.cp-l:first-of-type{border-top:0}
+.cp-l>b{flex:none;width:28px;height:28px;border-radius:14px;background:#d9730d;color:#fff;font-size:.84rem;display:flex;align-items:center;justify-content:center}
+.cp-l.on>b{background:var(--navy)}
+.cp-l span{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.cp-l strong{font-weight:600}
+.cp-l small{font-size:.86rem;color:var(--muted)}
+.cp-h{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;font:inherit;color:inherit;cursor:pointer;min-height:48px}
+.cp-h:first-of-type{border-top:0}
+.cp-h small{display:block;color:var(--muted);font-size:.84rem}
+.cp-h em{font-style:normal;flex:none;font-size:.82rem;color:var(--muted)}
+.cp-h em.si{color:#b45309;font-weight:600}.cp-h em.no{color:var(--ok)}
+.cp-f{border:1px dashed var(--line);border-radius:var(--rs);padding:12px;display:flex;flex-direction:column;gap:6px}
+.cp-f b{overflow-wrap:anywhere}
+.cp-f input{max-width:100%}

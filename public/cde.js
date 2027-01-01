@@ -268,6 +268,9 @@ function pantSubir(m) {
     <span class="es ${f.mal ? "mal" : f.hecho ? "ok" : ""}">${esc(f.es || (p ? "Nueva revisión de un documento que ya existe" : peso(f.file.size)))}</span></div>`; }).join("")}
   ${s.filas.length && !listo ? `<div><button class="btn primary" type="button" data-act="subirYa"${ocupado ? " disabled" : ""}>${ocupado ? "Subiendo…" : s.filas.filter((f) => !f.hecho).length === 1 ? "Subir archivo" : "Subir " + s.filas.filter((f) => !f.hecho).length + " archivos"}</button></div>` : ""}`;
 }
+// Comparador de planos (/comparar): solo para PDF y para el equipo de DLV
+const esPDF = (r) => !!r && /\.pdf$/i.test(r.archivo_nombre || "");
+const enlaceComparar = (a, b, t, cl) => esPDF(a) && esPDF(b) && !esExterno() && !legal(doc) ? `<a class="${cl || "lnk"}" href="/comparar?a=${a.id}&b=${b.id}&doc=${doc.id}">${t} frente a la rev. ${esc(a.revision)}</a>` : "";
 function pantDoc(m) {
   const d = doc, v = vig(d), ab = d.revs.find((r) => r.estado === "revision"), ob = d.revs.find((r) => r.estado === "observado");
   const puedeEd = esAdmin() || (d.creado_por === user.id && !v && obra.puede_subir), hist = d.revs.filter((r) => r.estado !== "retirado" || esAdmin() || mia(r));
@@ -281,13 +284,13 @@ function pantDoc(m) {
       ${legal(d) || d.archivado ? "" : recib.has(v.id) ? `<span class="okline">✓ Confirmaste que la recibiste</span>` : `<button class="btn" type="button" data-act="recibir">Confirmo que la recibí</button>`}</div>`
     : `<div class="noconst">Todavía no tiene una revisión aprobada.</div>`}</section>
   ${ab ? `<section class="obracard"><div class="acts"><span class="pill e-revision">Por aprobar</span><span>Rev. <b>${esc(ab.revision)}</b> · ${esc(ab.autor)}</span></div>${ab.cambios ? `<span>${esc(ab.cambios)}</span>` : ""}
-    <div class="noconst">No construir con esta revisión hasta que se apruebe.</div><div><button class="btn" type="button" data-file="${ab.id}" data-name="${esc(ab.archivo_nombre)}">Abrir rev. ${esc(ab.revision)}</button></div>${resuelve(ab) ? cajaResolver(ab) : ""}</section>` : ""}
+    <div class="noconst">No construir con esta revisión hasta que se apruebe.</div><div><button class="btn" type="button" data-file="${ab.id}" data-name="${esc(ab.archivo_nombre)}">Abrir rev. ${esc(ab.revision)}</button> ${enlaceComparar(v, ab, "Ver qué cambió", "btn")}</div>${resuelve(ab) ? cajaResolver(ab) : ""}</section>` : ""}
   ${ob ? `<section class="obracard"><div class="acts"><span class="pill e-observado">Con observaciones</span><span>Rev. <b>${esc(ob.revision)}</b></span></div><div class="obsv">${esc(ob.comentario)}</div></section>` : ""}
   ${obra.puede_subir && !d.archivado && !ab ? `<div><button class="btn" type="button" data-corr="${d.id}">${ob ? "Subir corrección" : "Subir nueva revisión"}</button></div>` : ""}
-  <details class="sec" open><summary><h2>Revisiones</h2><span class="sum">${hist.length}</span></summary><div class="body"><div class="hist">${hist.map((r) => `<div class="hv ${r.estado === "vigente" ? "vig" : ""}">
+  <details class="sec" open><summary><h2>Revisiones</h2><span class="sum">${hist.length}</span></summary><div class="body"><div class="hist">${hist.map((r, i) => `<div class="hv ${r.estado === "vigente" ? "vig" : ""}">
     <div class="h"><b>Rev. ${esc(r.revision)}</b><span class="pill e-${r.estado}">${EST[r.estado]}</span><span class="code">${fmtF(r.creado)} · ${esc(r.autor)}</span></div>
     ${r.cambios ? `<span>${esc(r.cambios)}</span>` : ""}${r.comentario ? `<span class="code">${esc(r.resuelto_por)}: ${esc(r.comentario)}</span>` : ""}
-    <button class="lnk" type="button" data-file="${r.id}" data-name="${esc(r.archivo_nombre)}">${esc(r.archivo_nombre)}</button></div>`).join("") || `<span class="code">Sin revisiones.</span>`}</div></div></details>
+    <button class="lnk" type="button" data-file="${r.id}" data-name="${esc(r.archivo_nombre)}">${esc(r.archivo_nombre)}</button>${enlaceComparar(hist.slice(i + 1).find(esPDF), r, "Ver qué cambió")}</div>`).join("") || `<span class="code">Sin revisiones.</span>`}</div></div></details>
   ${v && !legal(d) && !esExterno() ? `<details class="sec"><summary><h2>Recibieron la rev. ${esc(v.revision)}</h2><span class="sum">${leidos.length}</span></summary><div class="body"><div class="mini">${leidos.map((l) => `<div><span>${esc(l.nombre)}</span><span class="code">${fmtH(l.fecha)}</span></div>`).join("") || "Nadie lo ha confirmado todavía."}</div></div></details>` : ""}
   ${eventos.length ? `<details class="sec"><summary><h2>Historial</h2><span class="sum">${eventos.length}</span></summary><div class="body"><div class="mini">${eventos.map((x) => `<div><span>${esc(x.accion.charAt(0).toUpperCase() + x.accion.slice(1))}${x.detalle ? " · " + esc(x.detalle) : ""}<br><span class="code">${esc(x.usuario)}</span></span><span class="code">${fmtH(x.creado)}</span></div>`).join("")}</div></div></details>` : ""}
   ${e ? `<section class="obracard"><h2 class="h2">Datos del documento</h2><div class="grid2">${inp("codigo", "Código")}<label class="fld" for="e_clase"><span>Tipo</span><select id="e_clase" data-e="clase">${opc(Object.entries(CLASES).filter(([k]) => !esExterno() || k === "plano" || k === "tecnico"), e.clase)}</select></label></div>
