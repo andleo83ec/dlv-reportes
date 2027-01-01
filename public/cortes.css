@@ -1,0 +1,23 @@
+/* Cortes de hierro: chips de alcance, resumen por diámetro y varillas dibujadas a escala */
+.co-chips{display:flex;flex-wrap:wrap;gap:6px}
+.co-chips button{min-height:36px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-size:.86rem;cursor:pointer}
+.co-chips button[aria-pressed=true]{background:var(--navy);color:var(--on-navy);border-color:var(--navy)}
+.co-l{display:block;font-size:.78rem;color:var(--muted);margin:10px 0 5px}
+.co-res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.co-res>div{background:var(--surface);border:1px solid var(--line);border-radius:var(--rs);padding:8px 10px;min-width:0}
+.co-res small{display:block;font-size:.74rem;color:var(--muted)}
+.co-res b{font-size:1.1rem;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.co-res{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.co-p{padding:10px 0;border-top:1px solid var(--line)}
+.co-p:first-child{border-top:0}
+.co-ph{display:flex;justify-content:space-between;gap:10px;font-size:.88rem;margin-bottom:5px}
+.co-ph b{font-size:1rem}
+.co-b{display:flex;height:26px;border-radius:4px;overflow:hidden;background:var(--soft);border:1px solid var(--line)}
+.co-b i{display:flex;align-items:center;justify-content:center;font-style:normal;font-size:.68rem;min-width:0;overflow:hidden;background:var(--navy);color:var(--on-navy);border-right:2px solid var(--surface);font-variant-numeric:tabular-nums}
+.co-b i.ret{background:var(--ok-bg);color:var(--ok);border-right:0}
+.co-b i.cha{background:repeating-linear-gradient(45deg,var(--soft),var(--soft) 4px,var(--line) 4px,var(--line) 6px);color:var(--muted);border-right:0}
+.co-m{font-size:.8rem;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.co-t input{width:100%;min-width:64px}
+.co-t td{padding:3px 4px}
+.co-pl{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.co-pl:first-of-type{border-top:0}

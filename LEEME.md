@@ -14,6 +14,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `/oficios` | Oficios numerados por obra con la plantilla DLV, redacción con Claude, firma electrónica y verificación por QR |
 | `/tablero` | Tablero gerencial de todas las obras e informe semanal en PDF |
 | `/armado` | Control de armado: acero de refuerzo por elemento, nivel y marca; registro en obra con fotos, comparación con el modelo, Excel e informe PDF |
+| `/cortes` | Cortes de hierro: plan de corte de varillas con el menor desperdicio desde la planilla de armado o una lista, usando primero los retazos; PDF para taller y Excel |
 | `/planos` | Planos por elemento: láminas de despiece de cada elemento junto a su avance de armado y de hormigón, con enlaces a los dos controles |
 | `/hormigon` | Control de hormigón: metrado por elemento y fundida; volumen colocado vs. teórico, guías, asentamiento, probetas y resistencias a 7/28 días, fotos, Excel e informe PDF |
 | `/ciclo` | Inicio y cierre de obra: listas de arranque y cierre, recepción, balance final y encuesta al cliente |
@@ -47,6 +48,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/cortes.sql` | Cortes de hierro (planes guardados y retazos) | Después de `armado.sql` y `cde.sql` |
 | `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/cde.sql` | CDE por obra y candado para usuarios externos | Se pega en Supabase → SQL Editor, **al final de todos**; se repite cada vez que se agreguen tablas |
@@ -376,3 +378,9 @@ Para subcontratos de movimiento de tierras. Se configura una vez por subcontrato
 
 Alertas: viaje repetido (misma placa en menos de 20 min), placa no registrada, m³ distintos a la capacidad, más de 10 h de máquina en un día, horas sin foto de la hoja. En **Planilla** se arma el cuadro del período, se sube la planilla del contratista (PDF o foto) para compararla línea por línea, se genera el PDF de respaldo con membrete y anexo de fotos, y se crea la planilla del subcontrato en borrador. SQL: `supabase/maquinaria.sql`.
 
+## Cortes de hierro (`/cortes`)
+
+1. En **Qué cortar** elige elementos, niveles y diámetros de la planilla (o pega una lista de Excel) y toca **Calcular cortes**.
+2. El plan sale en PDF para taller y en Excel. El largo se redondea hacia arriba al centímetro y la malla (menor a Ø6) no se incluye.
+3. Guarda el plan y, cuando el taller termine, toca **Registrar como cortado**: descuenta los retazos usados y guarda los nuevos.
+4. El motor es propio (`public/cortes-motor.js`); pruebas: `node --test pruebas/cortes-motor.test.mjs`.
