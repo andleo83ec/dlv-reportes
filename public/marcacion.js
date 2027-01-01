@@ -33,6 +33,8 @@ const decTxt = (n) => String(n).replace(".", ",");
 let confirma = "", manual = false, fotoPara = "", ocupado = "";
 let porRev = null, todas = null, ajenos = {};   // bandeja de revisión (todas las obras), tablero de hoy, trabajadores de otras obras que marcaron aquí
 const fotos = {};   // key -> objectURL | "x" (falló) | "…" (bajando)
+let acceso = null, pinesNuevos = [];      // obras con QR: quién tiene PIN y celular vinculado; PIN recién creados (se ven una sola vez)
+const usaQr = () => obra().marca_metodo === "qr";
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
 const deObra = () => trabs.filter((t) => t.obra_id === obraId && t.activo).sort((a, b) => a.nombres.localeCompare(b.nombres, "es"));
@@ -52,8 +54,29 @@ async function cargarObra() {
     ]);
     if (a.error || b.error || c.error || d.error || e.error) sinTablas = true; else { trabs = a.data || []; marcas = b.data || []; horarios = c.data || []; extras = d.data || []; turnos = e.data || []; }
   }
-  render(); cargarAjenos();
+  acceso = null; pinesNuevos = [];
+  render(); cargarAjenos(); cargarAcceso();
   if (fecha === hoy()) cargarTodas();
+}
+async function apiAcceso(metodo, query, cuerpo) {
+  try {
+    const r = await fetch("/api/marcar/acceso" + query, { method: metodo, headers: { Authorization: "Bearer " + (await tokenSesion()), ...(cuerpo ? { "Content-Type": "application/json" } : {}) }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const d = await r.json().catch(() => ({}));
+    return r.ok ? d : { error: d.error || "El servidor no respondió bien." };
+  } catch (_) { return { error: "Sin conexión." }; }
+}
+async function cargarAcceso() {
+  if (!obraId || !usaQr() || sinTablas) return;
+  const o = obraId, d = await apiAcceso("GET", "?obra=" + o);
+  if (o !== obraId) return;
+  acceso = d; if (tab === "dia" || tab === "enlaces") render();
+}
+async function crearPines(ids) {
+  for (let i = 0; i < ids.length; i += 40) {
+    const d = await apiAcceso("POST", "", { trabajadores: ids.slice(i, i + 40) });
+    if (d.error) { toast(d.error); break; }
+    for (const p of d.pines) { pinesNuevos = pinesNuevos.filter((x) => x.id !== p.id).concat(p); if (acceso && acceso[p.id]) acceso[p.id].pin = true; }
+  }
 }
 // Personal móvil de otra obra que marcó en esta: se trae su nombre
 async function cargarAjenos() {
@@ -166,11 +189,11 @@ function render() {
   if (tab === "dia" || tab === "revisar") bajarFotos();
 }
 function chipsMarca(m) {
-  const c = [m.auto ? `<span class="chip av">Salida automática</span>` : `<span class="chip">${m.modo === "celular" ? "Celular" : m.modo === "quiosco" ? "Quiosco" : "Manual"}</span>`];
+  const c = [m.auto ? `<span class="chip av">Salida automática</span>` : `<span class="chip">${m.modo === "celular" ? "Celular" : m.modo === "qr" ? "QR" : m.modo === "quiosco" ? (m.foto_key ? "Quiosco" : "PIN en tablet") : "Manual"}</span>`];
   if (m.distancia_m !== null && m.distancia_m !== undefined) c.push(`<span class="chip ${m.fuera_zona ? "mal" : "ok"}">${m.fuera_zona ? "Fuera de zona · " : "En zona · "}${metros(+m.distancia_m)}</span>`);
   if (m.rostro_ok === true) c.push(`<span class="chip ok">Rostro coincide</span>`);
   else if (m.rostro_ok === false) c.push(`<span class="chip mal">Rostro no coincide</span>`);
-  else if (m.modo !== "manual") c.push(`<span class="chip">Rostro sin comparar</span>`);
+  else if (m.foto_key) c.push(`<span class="chip">Rostro sin comparar</span>`);
   if (m.vida === true) c.push(`<span class="chip ok">Giró la cabeza</span>`);
   else if (m.vida === false) c.push(`<span class="chip mal">No giró la cabeza</span>`);
   if (m.epp && m.epp.casco !== null && m.epp.casco !== undefined) c.push(`<span class="chip ${m.epp.casco ? "ok" : "av"}">${m.epp.casco ? "Con casco" : "Sin casco"}</span>`);
@@ -182,7 +205,7 @@ function chipsMarca(m) {
 }
 function htmlMarca(m) {
   const f = m.foto_key ? fotos[m.foto_key] : null;
-  const th = !m.foto_key ? `<span class="th">sin foto</span>` : f && f !== "x" && f !== "…" ? `<button type="button" class="th" data-ver="${esc(m.foto_key)}" aria-label="Ver selfie"><img src="${f}" alt=""></button>` : `<span class="th" data-foto="${esc(m.foto_key)}">${f === "x" ? "—" : "…"}</span>`;
+  const th = !m.foto_key ? (m.modo === "manual" ? `<span class="th">sin foto</span>` : "") : f && f !== "x" && f !== "…" ? `<button type="button" class="th" data-ver="${esc(m.foto_key)}" aria-label="Ver selfie"><img src="${f}" alt=""></button>` : `<span class="th" data-foto="${esc(m.foto_key)}">${f === "x" ? "—" : "…"}</span>`;
   const acc = m.estado === "revisar" ? `<button class="btn sm" type="button" data-est="ok" data-id="${m.id}">Aprobar</button><button class="btn sm danger" type="button" data-est="anulada" data-id="${m.id}">Anular</button>`
     : m.estado === "ok" ? `<button class="btn sm ghost" type="button" data-est="anulada" data-id="${m.id}">${confirma === "an" + m.id ? "¿Anular?" : "Anular"}</button>`
     : `<button class="btn sm ghost" type="button" data-est="ok" data-id="${m.id}">Restaurar</button>`;
@@ -226,12 +249,19 @@ function htmlDia() {
 // Lo que falta configurar para que el control sea confiable
 function htmlPendientesConfig() {
   const o = obra(), l = deObra(), sinR = l.filter((t) => !t.rostro_fecha).length, s = servicio, p = [];
+  if (usaQr()) {
+    if (!o.quiosco_token) p.push(["mal", "Falta la tablet de la obra", "Crea el enlace del quiosco: esa pantalla muestra el QR.", "zona"]);
+    if (acceso && acceso.error) p.push(["mal", "No se pudo leer el PIN de los trabajadores", acceso.error, "enlaces"]);
+    else if (acceso) { const n = l.filter((t) => !(acceso[t.id] || {}).pin).length; if (n) p.push(["mal", n === 1 ? "1 trabajador no tiene PIN" : n + " trabajadores no tienen PIN", "Sin PIN no pueden marcar.", "enlaces"]); }
+    return p.map(barra).join("");
+  }
   if (s && !s.error && !s.configurado) p.push(["mal", "La comparación de rostro está apagada", "Falta conectar el servicio de rostros (ROSTROS_URL y ROSTROS_CLAVE en Cloudflare).", "enlaces"]);
   else if (s && !s.error && !s.responde) p.push(["mal", "El servicio de rostros no responde", "Las selfies se guardan sin comparar. Suele despertar en un minuto; si sigue así, revisa Render.", "enlaces"]);
   if (l.length && sinR) p.push(["", sinR === l.length ? "Nadie tiene foto de registro" : sinR + " de " + l.length + " sin foto de registro", "Sin esa foto la selfie no se compara con nadie.", "enlaces"]);
   if (o.lat === null || o.lat === undefined) p.push(["", "Esta obra no tiene zona", "Sin zona no se sabe si marcan dentro o fuera de la obra.", "zona"]);
-  return p.map(([c, t, d, k]) => `<div class="alertbar ${c}"><b>${esc(t)}</b><span>${esc(d)}</span><button class="btn sm" type="button" data-tab="${k}">Resolver</button></div>`).join("");
+  return p.map(barra).join("");
 }
+const barra = ([c, t, d, k]) => `<div class="alertbar ${c}"><b>${esc(t)}</b><span>${esc(d)}</span><button class="btn sm" type="button" data-tab="${k}">Resolver</button></div>`;
 function htmlTodas() {
   if (!todas || todas.length < 2) return "";
   return `<details class="caja todas"${todas.some((x) => x.rev) ? " open" : ""}><summary><h2>Todas las obras hoy</h2></summary>
@@ -339,7 +369,39 @@ function htmlManual() {
     <label class="fld"><span>Motivo</span><input type="text" id="mNota" maxlength="140" placeholder="Olvidó marcar la salida"></label>
     <div class="acts"><button class="btn primary sm" type="button" data-act="manualOk">Guardar</button><button class="btn sm ghost" type="button" data-act="manualNo">Cancelar</button></div></section>`;
 }
+// Obras con QR: PIN y celular de cada trabajador
+function htmlAcceso() {
+  const l = deObra(), a = acceso || {}, sinPin = l.filter((t) => !(a[t.id] || {}).pin), conRostro = l.filter((t) => t.rostro_fecha), nom = (id) => (trabs.find((t) => t.id === id) || {}).nombres || "";
+  if (!acceso) return `<div class="empty">Buscando los PIN…</div>`;
+  if (acceso.error) return `<div class="empty"><b>No se pudo leer.</b><span>${esc(acceso.error)}</span></div>`;
+  return `${pinesNuevos.length ? `<section class="caja"><h2>PIN nuevos (${pinesNuevos.length})</h2><p class="txt"><b>Entrégalos ahora: no se vuelven a mostrar.</b> Dale a cada uno solo el suyo.</p>
+      <div class="lista">${pinesNuevos.map((p) => `<div class="renglon"><div><b>${esc(nom(p.id))}</b><span class="pinv">${esc(p.pin)}</span></div><div class="acts"><a class="btn sm" target="_blank" rel="noopener" href="${esc(waPin(p))}">WhatsApp</a></div></div>`).join("")}</div>
+      <div class="acts"><button class="btn sm" type="button" data-act="pinExcel">Descargar Excel</button><button class="btn sm primary" type="button" data-act="pinListo">Ya los entregué</button></div></section>` : ""}
+  <section class="caja"><h2>Trabajadores de la obra (${l.length})</h2>
+    <p class="txt">La primera vez, cada trabajador escanea el QR de la tablet y escribe su cédula y su PIN: su celular queda vinculado. Quien no tenga celular marca con el PIN en la tablet.</p>
+    ${sinPin.length ? `<div class="acts"><button class="btn sm primary" type="button" data-act="pinTodos"${ocupado === "pin" ? " disabled" : ""}>${ocupado === "pin" ? "Creando…" : sinPin.length === 1 ? "Crear el PIN que falta" : "Crear los " + sinPin.length + " PIN que faltan"}</button></div>` : ""}
+    <div class="lista">${l.map((t) => { const x = a[t.id] || {};
+      return `<div class="renglon"><div><b>${esc(t.nombres)}</b><span class="chips"><span class="chip ${x.pin ? "ok" : "mal"}">${x.pin ? "Con PIN" : "Sin PIN"}</span><span class="chip ${x.celular ? "ok" : ""}">${x.celular ? "Celular vinculado " + fCorta(x.celular) : "Sin celular vinculado"}</span>${t.cedula ? "" : `<span class="chip av">Sin cédula: no puede vincular celular</span>`}${t.movil ? `<span class="chip ok">Móvil: marca en cualquier obra</span>` : ""}</span></div>
+      <div class="acts"><button class="btn sm${x.pin ? "" : " primary"}" type="button" data-act="pinUno" data-id="${t.id}">${confirma === "pn" + t.id ? "¿Cambiar? El anterior deja de servir" : x.pin ? "PIN nuevo" : "Crear PIN"}</button>
+        ${x.celular ? `<button class="btn sm ghost" type="button" data-act="liberar" data-id="${t.id}">${confirma === "lb" + t.id ? "¿Liberar el celular?" : "Liberar celular"}</button>` : ""}
+        ${t.movil ? (t.marca_token ? `<button class="btn sm" type="button" data-act="copiar" data-id="${t.id}">Copiar enlace con GPS</button><button class="btn sm ghost" type="button" data-act="renovar" data-id="${t.id}">${confirma === "rn" + t.id ? "¿Renovar? El anterior deja de servir" : "Renovar"}</button>` : `<button class="btn sm" type="button" data-act="crear" data-id="${t.id}">Crear enlace con GPS</button>`) : ""}
+        <button class="btn sm ghost" type="button" data-act="movil" data-id="${t.id}">${t.movil ? "Quitar móvil" : "Hacer móvil"}</button></div></div>`; }).join("") || `<p class="txt">No hay trabajadores activos en esta obra. Agrégalos en Personal.</p>`}</div></section>
+  ${conRostro.length ? `<section class="caja"><h2>Rostros guardados (${conRostro.length})</h2><p class="txt">Esta obra ya no compara rostros, pero siguen guardadas las fotos de registro de antes. Son datos biométricos: conviene borrarlas si no las usas en otra obra.</p>
+    <div class="acts"><button class="btn sm danger" type="button" data-act="rostrosTodos">${confirma === "rtd" ? "Confirmar: borrar " + conRostro.length + " para siempre" : "Borrar rostros guardados"}</button></div></section>` : ""}`;
+}
+function telWa(t) { const n = String(t.telefono || "").replace(/\D/g, ""); return /^09\d{8}$/.test(n) ? "593" + n.slice(1) : /^593\d{9}$/.test(n) ? n : ""; }
+function waPin(p) {
+  const t = trabs.find((x) => x.id === p.id) || { nombres: "" };
+  return "https://wa.me/" + telWa(t) + "?text=" + encodeURIComponent(`Hola ${t.nombres.split(" ")[0]}, tu PIN para marcar en ${obra().nombre || "la obra"} es ${p.pin}. No lo compartas. La primera vez escanea el QR de la tablet con tu celular y escribe tu cédula y este PIN.`);
+}
+function pinExcel() {
+  if (!window.XLSX) return toast("No se pudo cargar el generador de Excel. Revisa la conexión y recarga la página.");
+  const wb = XLSX.utils.book_new(), h = XLSX.utils.aoa_to_sheet([["DLV Construcciones Cía. Ltda."], ["PIN de marcación · " + (obra().nombre || "")], [], ["Trabajador", "Cargo", "PIN"], ...pinesNuevos.map((p) => { const t = trabs.find((x) => x.id === p.id) || {}; return [t.nombres || "", t.cargo || "", p.pin]; })]);
+  h["!cols"] = [{ wch: 36 }, { wch: 22 }, { wch: 10 }]; XLSX.utils.book_append_sheet(wb, h, "PIN");
+  XLSX.writeFile(wb, "pin-" + (obra().nombre || "obra").replace(/[^\w-]+/g, "_") + ".xlsx");
+}
 function htmlEnlaces() {
+  if (usaQr()) return htmlAcceso();
   const l = deObra(), s = servicio;
   const est = !s ? `<span class="chip">Consultando el servicio de rostros…</span>`
     : s.error ? `<span class="chip mal">No se pudo consultar: ${esc(s.error)}</span>`
@@ -370,16 +432,21 @@ function waUrl(t) {
 function htmlZona() {
   const o = obra(), adm = esAdmin(), hay = o.lat !== null && o.lat !== undefined && o.lng !== null && o.lng !== undefined;
   return `
+  <section class="caja"><h2>Forma de marcar</h2>
+    <label class="chk"><input type="radio" name="metodo" value="qr"${usaQr() ? " checked" : ""}${adm ? "" : " disabled"}> <span><b>QR y PIN</b>: la tablet muestra un código que cambia cada 30 segundos y cada uno marca desde su celular, o con su PIN en la tablet. Sin foto ni rostro.</span></label>
+    <label class="chk"><input type="radio" name="metodo" value="rostro"${usaQr() ? "" : " checked"}${adm ? "" : " disabled"}> <span><b>Selfie y rostro</b>: la foto de cada marcación se compara con el rostro registrado. Trata datos biométricos: la ley pide evaluación de impacto y una alternativa.</span></label>
+    ${adm ? `<div class="acts"><button class="btn sm primary" type="button" data-act="metodoOk">Guardar forma de marcar</button></div>` : `<p class="txt">Solo el administrador la cambia.</p>`}
+  </section>
   <section class="caja"><h2>Zona permitida de ${esc(o.nombre || "")}</h2>
     <p class="txt">Centro de la obra y radio. Quien marque desde su celular fuera de ese radio queda para revisión. Se suma la imprecisión del GPS, hasta 50 m.</p>
     <div class="grid2f"><label class="fld"><span>Coordenadas (latitud, longitud)</span><input type="text" id="zCoord" value="${hay ? o.lat + ", " + o.lng : ""}" placeholder="-2.8974, -79.0045"${adm ? "" : " disabled"}></label>
       <label class="fld"><span>Radio (m)</span><input type="number" id="zRadio" min="20" max="2000" value="${o.radio_m || 100}"${adm ? "" : " disabled"}></label></div>
     ${adm ? `<div class="acts"><button class="btn sm" type="button" data-act="aqui">${ocupado === "gps" ? "Leyendo ubicación…" : "Usar mi ubicación actual"}</button><button class="btn sm primary" type="button" data-act="zonaOk">Guardar zona</button>${hay ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${o.lat},${o.lng}">Ver en el mapa</a>` : ""}</div>` : `<p class="txt">Solo el administrador cambia la zona.</p>`}
-    <label class="chk"><input type="checkbox" id="zVida"${o.prueba_vida !== false ? " checked" : ""}${adm ? "" : " disabled"}> <span><b>Prueba de vida</b>: después de la selfie pide girar la cabeza, para que no sirva una foto de otra persona. Se guarda con «Guardar zona».</span></label>
+    <label class="chk"${usaQr() ? " hidden" : ""}><input type="checkbox" id="zVida"${o.prueba_vida !== false ? " checked" : ""}${adm ? "" : " disabled"}> <span><b>Prueba de vida</b>: después de la selfie pide girar la cabeza, para que no sirva una foto de otra persona. Se guarda con «Guardar zona».</span></label>
     ${hay ? "" : `<div class="alertbar"><b>Esta obra no tiene zona.</b><span>Sin zona se registra la ubicación, pero no se sabe si está dentro o fuera.</span></div>`}
   </section>
   <section class="caja"><h2>Quiosco de la obra</h2>
-    <p class="txt">Un teléfono o tablet fijo en la obra. Los trabajadores tocan su nombre y se toman la selfie; no necesita usuario ni contraseña, solo este enlace.</p>
+    <p class="txt">Un teléfono o tablet fijo en la obra. ${usaQr() ? "Muestra el código QR y recibe el PIN de quien no tenga celular" : "Los trabajadores tocan su nombre y se toman la selfie"}; no necesita usuario ni contraseña, solo este enlace.</p>
     ${o.quiosco_token ? `<div class="enlace">${esc(enlace(o.quiosco_token))}</div>
       <div class="acts"><button class="btn sm" type="button" data-act="copiarQ">Copiar enlace</button><a class="btn sm" target="_blank" rel="noopener" href="${esc(enlace(o.quiosco_token))}">Abrir</a>
       ${adm ? `<button class="btn sm ghost" type="button" data-act="renovarQ">${confirma === "rq" ? "¿Renovar? El anterior deja de servir" : "Renovar"}</button><button class="btn sm ghost" type="button" data-act="quitarQ">${confirma === "qq" ? "¿Quitar el quiosco?" : "Quitar"}</button>` : ""}</div>
@@ -846,7 +913,7 @@ document.addEventListener("click", async (e) => {
     confirma = ""; render(); return;
   }
   const a = b.dataset.act, id = b.dataset.id;
-  if (a !== "asistencia" && a !== "rpAsis" && a !== "revTodas" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && confirma) confirma = "";
+  if (a !== "asistencia" && a !== "rpAsis" && a !== "revTodas" && a !== "renovar" && a !== "delRostro" && a !== "renovarQ" && a !== "quitarQ" && a !== "hBorrar" && a !== "pinUno" && a !== "liberar" && a !== "rostrosTodos" && confirma) confirma = "";
   if (a === "refrescar") { cargarRevisar(); return cargarDia(); }
   if (a === "revRefrescar") return cargarRevisar();
   if (a === "revTodas") {
@@ -957,6 +1024,22 @@ document.addEventListener("click", async (e) => {
     const { error } = await sb.from("obras").update({ lat: c[0], lng: c[1], radio_m: r, prueba_vida: pv }).eq("id", obraId);
     if (error) return toast("No se pudo guardar: " + error.message);
     Object.assign(obra(), { lat: c[0], lng: c[1], radio_m: r, prueba_vida: pv }); toast("Zona guardada"); return render();
+  }
+  if (a === "metodoOk") {
+    const v = (document.querySelector('input[name="metodo"]:checked') || {}).value; if (!v) return;
+    const { error } = await sb.from("obras").update({ marca_metodo: v }).eq("id", obraId);
+    if (error) return toast(/marca_metodo/.test(error.message) ? "Falta ejecutar supabase/marcacion_qr.sql en Supabase." : "No se pudo guardar: " + error.message);
+    obra().marca_metodo = v; acceso = null; toast(v === "qr" ? "Listo. Ahora crea los PIN en Enlaces." : "Forma de marcar guardada"); render(); return cargarAcceso();
+  }
+  if (a === "pinTodos") { ocupado = "pin"; render(); await crearPines(deObra().filter((t) => !(acceso[t.id] || {}).pin).map((t) => t.id)); ocupado = ""; render(); return window.scrollTo(0, 0); }
+  if (a === "pinUno") { if ((acceso[id] || {}).pin && pedir("pn" + id)) return; b.disabled = true; await crearPines([id]); render(); return window.scrollTo(0, 0); }
+  if (a === "pinExcel") return pinExcel();
+  if (a === "pinListo") { pinesNuevos = []; return render(); }
+  if (a === "liberar") { if (pedir("lb" + id)) return; const d = await apiAcceso("DELETE", "?trabajador=" + id); if (d.error) toast(d.error); else { acceso[id].celular = null; toast("Celular liberado. Ya puede vincular otro."); } return render(); }
+  if (a === "rostrosTodos") {
+    if (pedir("rtd")) return; b.disabled = true; let mal = 0; const tk = await tokenSesion();
+    for (const t of deObra().filter((x) => x.rostro_fecha)) { const r = await fetch("/api/marcar/rostro?trabajador=" + t.id, { method: "DELETE", headers: { Authorization: "Bearer " + tk } }).catch(() => null); if (r && r.ok) t.rostro_fecha = null; else mal++; }
+    toast(mal ? "No se pudieron borrar " + mal : "Rostros borrados"); return render();
   }
   if (a === "crearQ") { if (await ponerQuiosco(nuevoToken())) render(); return; }
   if (a === "renovarQ") { if (pedir("rq")) return; if (await ponerQuiosco(nuevoToken())) toast("Enlace renovado. Ábrelo de nuevo en el equipo de la obra."); return render(); }

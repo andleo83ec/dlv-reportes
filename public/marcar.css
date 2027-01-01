@@ -60,3 +60,14 @@ main{display:flex;flex-direction:column;gap:12px}
 .hoja .guia{position:absolute;inset:auto 0 0 0;margin:0;padding:12px 10px;background:rgba(10,10,12,.72);color:#fff;font-weight:600;text-align:center;border-radius:0 0 14px 14px;display:flex;flex-direction:column;gap:2px;align-items:center}
 .hoja .guia b{font-size:2.2rem;line-height:1}
 .hoja .guia[hidden]{display:none}
+/* QR cambiante y PIN */
+.qrcaja{align-items:center;text-align:center}
+#qr{width:min(100%,56vh,420px);border-radius:14px;overflow:hidden}
+#qr svg{display:block;width:100%;height:auto;background:#fff}
+.campo{display:flex;flex-direction:column;gap:6px;font-weight:500}
+#vMsg:empty{display:none}
+.puntos{display:flex;justify-content:center;gap:16px;padding:6px 0}
+.puntos i{width:16px;height:16px;border-radius:50%;border:2px solid var(--muted)}
+.puntos i.si{background:var(--ink);border-color:var(--ink)}
+.teclas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.teclas .btn{min-height:60px;font-size:1.35rem;touch-action:manipulation}

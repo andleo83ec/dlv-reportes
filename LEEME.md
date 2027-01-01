@@ -299,6 +299,26 @@ Notas:
 - **Sin señal:** la marcación se guarda en el teléfono (selfie, hora y ubicación) y se envía sola al volver la conexión. Queda con la hora del teléfono, señalada como «Sin señal» y por revisar. El teléfono debe haber abierto el enlace con internet al menos una vez.
 - Pruebas del servidor: `node --test pruebas/marcar.test.mjs`.
 
+### QR y PIN, sin rostro
+
+Cada obra elige su forma de marcar en **Marcación → Zona → Forma de marcar**. Con **QR y PIN** no se toma foto, no se compara el rostro y solo el personal móvil usa GPS.
+
+1. En Supabase → SQL Editor, ejecuta `supabase/marcacion_qr.sql` **antes** de publicar esta versión. Las obras que ya existen siguen con selfie hasta que las cambies; las nuevas nacen con QR.
+2. En **Zona**, elige «QR y PIN», guarda y crea el enlace del quiosco si no existe. Ábrelo en la tablet: muestra el código.
+3. En **Enlaces**, crea los PIN y entrégalos (se ven una sola vez).
+4. La primera vez, el trabajador escanea el código con la cámara y escribe su cédula y su PIN. Después solo escanea y toca «Marcar».
+
+Reglas:
+
+- El código cambia cada 30 segundos; al abrirlo hay 5 minutos para marcar. La hora la pone el servidor.
+- Un celular por trabajador y un trabajador por celular. Si cambia de teléfono o borra los datos del navegador: «Liberar celular». Si desde un celular vinculado se intenta vincular a otro trabajador, se bloquea y llega un aviso.
+- Cinco PIN equivocados seguidos bloquean 15 minutos.
+- Si la tablet se queda sin internet, el código dura hasta 10 minutos más y el PIN sigue funcionando: la marcación se guarda en la tablet, se envía al volver la señal y queda por revisar.
+- Lo que no evita: que alguien entregue su celular o su PIN a un compañero. El residente debe comparar la lista del día con quien está en obra.
+- Los PIN y los celulares dependen de `SUPABASE_SERVICE_KEY` (o de `MARCA_SECRETO`, si se define en Cloudflare). Si esa clave cambia, hay que crear PIN nuevos y volver a vincular los celulares.
+
+Pruebas: `node --test pruebas/`.
+
 ### Horarios, atrasos y horas extra
 
 En **Marcación → Horarios** el administrador crea plantillas de horario (días laborables, entrada, salida y minutos de almuerzo por día) y se las asigna a cada trabajador, uno por uno o a toda la obra. Cambiar una plantilla actualiza a todos los que la tienen.

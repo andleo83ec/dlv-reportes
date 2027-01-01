@@ -8,6 +8,8 @@ import * as fotos from "./functions/api/fotos.js";
 import * as modelos from "./functions/api/modelos.js";
 import * as marcar from "./functions/api/marcar.js";
 import * as marcarRostro from "./functions/api/marcar/rostro.js";
+import * as marcarVincular from "./functions/api/marcar/vincular.js";
+import * as marcarAcceso from "./functions/api/marcar/acceso.js";
 import * as integra from "./functions/api/integra/[[ruta]].js";
 import * as oficios from "./functions/api/oficios.js";
 import * as push from "./functions/api/push.js";
@@ -17,7 +19,7 @@ import * as usuarios from "./functions/api/usuarios.js";
 import * as verificar from "./functions/v/[[ruta]].js";
 import { tareas } from "./lib/marcacion-tareas.js";
 
-const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq, "/api/usuarios": usuarios };
+const rutas = { "/api/cde": cde, "/api/config": config, "/api/documentos": documentos, "/api/fotos": fotos, "/api/marcar": marcar, "/api/marcar/rostro": marcarRostro, "/api/marcar/vincular": marcarVincular, "/api/marcar/acceso": marcarAcceso, "/api/modelos": modelos, "/api/oficios": oficios, "/api/push": push, "/api/maquinaria": maquinaria, "/api/maq": maq, "/api/usuarios": usuarios };
 
 function manejador(mod, metodo) {
   const m = metodo.charAt(0) + metodo.slice(1).toLowerCase();
