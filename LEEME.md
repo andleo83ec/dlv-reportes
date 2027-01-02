@@ -54,6 +54,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/comparar.sql` | Agrega «Comparar planos» al menú (no crea tablas) | Después de `portal.sql` |
 | `supabase/lookahead.sql` | Lookahead (actividades, restricciones y compromisos) | Después de `portal.sql` y `cde.sql` |
 | `supabase/cortes.sql` | Cortes de hierro (planes guardados y retazos) | Después de `armado.sql` y `cde.sql` |
+| `supabase/armado_formas.sql` | Croquis de doblado por marca (Control de armado y Cortes de hierro) | Después de `armado.sql` |
 | `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/cde.sql` | CDE por obra y candado para usuarios externos | Se pega en Supabase → SQL Editor, **al final de todos**; se repite cada vez que se agreguen tablas |
@@ -395,6 +396,9 @@ Alertas: viaje repetido (misma placa en menos de 20 min), placa no registrada, m
 2. El plan sale en PDF para taller y en Excel. El largo se redondea hacia arriba al centímetro y la malla (menor a Ø6) no se incluye.
 3. Guarda el plan y, cuando el taller termine, toca **Registrar como cortado**: descuenta los retazos usados y guarda los nuevos.
 4. El motor es propio (`public/cortes-motor.js`); pruebas: `node --test pruebas/cortes-motor.test.mjs`.
+5. **Por marcas** permite elegir marcas sueltas (con los mismos filtros de elementos, niveles y diámetros) en vez de toda la planilla.
+6. El plan, el PDF y el Excel incluyen el **doblado por marca**. Los croquis se cargan en Control de armado → Importar base → **Leer de las láminas** (`public/formas.js` los saca del
+   texto de las láminas de Planos por elemento y los comprueba contra la longitud de corte). Línea entrecortada = por confirmar: barras con quiebre o de largo distinto al del croquis.
 
 ## Lookahead (`/lookahead`)
 

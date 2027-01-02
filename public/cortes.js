@@ -16,7 +16,7 @@ const kgm = (d) => KGM[d] || d * d * 0.00617;
 const NIVELES = ["CIM", "S3", "S2", "S1", "PB", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "CUB"];
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "", items = [], puestas = {}, retazos = [], planes = [], sinTabla = false, cargado = false, ocupado = false, carga = 0;
-let vista = "pedido", fuente = "planilla", sel = { grupo: [], nivel: [], d: [] }, pend = true;
+let vista = "pedido", fuente = "planilla", sel = { grupo: [], nivel: [], d: [] }, pend = true, selM = new Set(), qM = "", verM = 40;
 let op = { barra: "12", perdida: "0", minRetazo: "1", usarRet: true };
 let lista = [{ d: "", largo: "", cant: "", marca: "" }], pegar = "", plan = null, nuevoRet = { d: "", largo: "", cant: "" }, conf = "";
 const obra = () => obras.find((o) => o.id === obraId) || {};
@@ -27,11 +27,11 @@ const ordNiv = (a, b) => { const i = NIVELES.indexOf(a), j = NIVELES.indexOf(b);
 async function todo(build) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await build().range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) return out; } }
 async function cargar() {
   const yo = ++carga, ob = obraId;
-  items = []; puestas = {}; retazos = []; planes = []; plan = null; sinTabla = false; cargado = false; sel = { grupo: [], nivel: [], d: [] }; render();
+  items = []; puestas = {}; retazos = []; planes = []; plan = null; sinTabla = false; cargado = false; sel = { grupo: [], nivel: [], d: [] }; selM = new Set(); qM = ""; verM = 40; render();
   if (!ob) { cargado = true; return render(); }
   let it = [], pu = {}, falla = "";
   try {
-    it = await todo(() => sb.from("armado_items").select("id,grupo,elemento,nivel,marca,diametro,longitud,piezas").eq("obra_id", ob).order("id"));
+    it = await todo(() => sb.from("armado_items").select("id,grupo,elemento,nivel,marca,diametro,longitud,piezas,croquis").eq("obra_id", ob).order("id"));
     const rs = await todo(() => sb.from("armado_registros").select("item_id,piezas,creado").eq("obra_id", ob).order("creado", { ascending: false }).order("id"));
     for (const r of rs) if (!(r.item_id in pu)) pu[r.item_id] = num(r.piezas);
   } catch (e) { falla = "No se pudo leer la planilla de armado: " + (e.message || e); }
@@ -42,25 +42,42 @@ async function cargar() {
   } catch (_) { st = true; }
   if (yo !== carga) return;                                   // ya se cambió de obra
   items = it; puestas = pu; retazos = ret; planes = pl; sinTabla = st;
-  if (!items.length && fuente === "planilla") fuente = "lista";
+  if (!items.length && fuente !== "lista") fuente = "lista";
   cargado = true; render(); if (falla) toast(falla);
 }
 const faltan = (i) => Math.max(0, num(i.piezas) - (pend ? puestas[i.id] || 0 : 0));
 // Ø menores a 6 mm son malla electrosoldada: no se cortan de varilla
 const cortables = () => items.filter((i) => i.diametro >= 6);
 const alcance = () => cortables().filter((i) => (!sel.grupo.length || sel.grupo.includes(i.grupo)) && (!sel.nivel.length || sel.nivel.includes(i.nivel)) && (!sel.d.length || sel.d.includes(i.diametro)));
+const claveM = (i) => i.diametro + "|" + i.marca;
+// Marcas del alcance: piezas por cortar, largos y elementos donde va cada una
+function marcasAlcance() {
+  const m = new Map();
+  for (const i of alcance()) { const c = Math.round(faltan(i)); if (!c) continue; const k = claveM(i); let x = m.get(k); if (!x) m.set(k, x = { k, d: i.diametro, marca: i.marca, cant: 0, largos: new Set(), els: new Set(), croquis: i.croquis }); x.cant += c; x.largos.add(num(i.longitud)); x.els.add(i.elemento); }
+  return [...m.values()].sort((a, b) => a.marca.localeCompare(b.marca, "es", { numeric: true }) || a.d - b.d);
+}
+const buscadas = () => { const q = qM.trim().toLowerCase(); return marcasAlcance().filter((x) => !q || x.marca.toLowerCase().includes(q) || [...x.els].some((e) => e.toLowerCase().includes(q))); };
+const aCortar = () => fuente === "marcas" ? alcance().filter((i) => selM.has(claveM(i))) : alcance();
 function pedido() {
   if (fuente === "lista") return lista.map((r) => ({ d: Math.round(num(r.d)), largo: num(r.largo), cant: Math.round(num(r.cant)), marca: r.marca.trim() })).filter((r) => r.d > 0 && r.largo > 0 && r.cant > 0);
   const m = new Map();
-  for (const i of alcance()) { const c = Math.round(faltan(i)); if (!c) continue; const k = i.diametro + "|" + i.marca + "|" + i.longitud; if (m.has(k)) m.get(k).cant += c; else m.set(k, { d: i.diametro, largo: num(i.longitud), cant: c, marca: i.marca }); }
+  for (const i of aCortar()) { const c = Math.round(faltan(i)); if (!c) continue; const k = i.diametro + "|" + i.marca + "|" + i.longitud; if (m.has(k)) m.get(k).cant += c; else m.set(k, { d: i.diametro, largo: num(i.longitud), cant: c, marca: i.marca }); }
   return [...m.values()];
 }
-const textoAlcance = () => fuente === "lista" ? "Lista propia" : [sel.grupo.join(", ") || "Todos los grupos", sel.nivel.join(", ") || "todos los niveles", sel.d.length ? sel.d.map((d) => "Ø" + d).join(", ") : "", pend ? "pendiente de colocar" : "planilla completa"].filter(Boolean).join(" · ");
+// Piezas del plan con su croquis y los elementos donde van; se guarda con el plan para que el PDF no cambie después
+function formasDe() {
+  if (fuente === "lista") return [];
+  const m = new Map();
+  for (const i of aCortar()) { const c = Math.round(faltan(i)); if (!c) continue; const k = claveM(i) + "|" + i.longitud; let x = m.get(k); if (!x) m.set(k, x = { marca: i.marca, d: i.diametro, largo: num(i.longitud), cant: 0, croquis: i.croquis || null, els: {} }); x.cant += c; x.els[i.elemento] = (x.els[i.elemento] || 0) + c; }
+  return [...m.values()].sort((a, b) => a.d - b.d || a.marca.localeCompare(b.marca, "es", { numeric: true }) || b.largo - a.largo);
+}
+const marcasElegidas = (n = 12) => { const a = marcasAlcance().filter((x) => selM.has(x.k)).map((x) => x.marca); return "Marcas " + a.slice(0, n).join(", ") + (a.length > n ? " y " + (a.length - n) + " más" : ""); };
+const textoAlcance = () => fuente === "lista" ? "Lista propia" : [fuente === "marcas" ? marcasElegidas() : "", sel.grupo.join(", ") || "Todos los grupos", sel.nivel.join(", ") || "todos los niveles", sel.d.length ? sel.d.map((d) => "Ø" + d).join(", ") : "", pend ? "pendiente de colocar" : "planilla completa"].filter(Boolean).join(" · ");
 
 /* ---------- cálculo ---------- */
 async function calcular() {
   const ped = pedido(), barra = num(op.barra), perdida = num(op.perdida), minR = num(op.minRetazo);
-  if (!ped.length) return toast(fuente === "lista" ? "Escribe al menos una fila con Ø, longitud y piezas." : "No hay piezas pendientes con ese filtro.");
+  if (!ped.length) return toast(fuente === "lista" ? "Escribe al menos una fila con Ø, longitud y piezas." : fuente === "marcas" ? "Elige al menos una marca." : "No hay piezas pendientes con ese filtro.");
   if (!(barra >= 1 && barra <= 18)) return toast("La varilla debe medir entre 1 y 18 m.");
   if (perdida < 0 || perdida > 20) return toast("La pérdida por corte debe estar entre 0 y 20 mm.");
   if (!(minR >= 0.1 && minR < barra)) return toast("El retazo mínimo debe ser de al menos 0,10 m y menor que la varilla.");
@@ -70,7 +87,7 @@ async function calcular() {
     res.push({ d, ...CortesMotor.optimizar(ped.filter((p) => p.d === d), { barra, perdida, minRetazo: minR, retazos: op.usarRet ? retazos.filter((r) => r.diametro === d).map((r) => ({ id: r.id, largo: num(r.longitud), cant: r.cantidad })) : [] }) });
   }
   ocupado = false; if (yo !== carga) return;
-  plan = { id: "", nombre: fuente === "lista" ? "Lista propia " + fmtF(hoy()) : (sel.grupo.join(", ") || "Todo") + (sel.nivel.length ? " " + sel.nivel.join(", ") : "") + " " + fmtF(hoy()), alcance: textoAlcance(), op: { barra, perdida, minRetazo: minR }, res, cortado: null, fecha: hoy() };
+  plan = { id: "", formas: formasDe(), nombre: fuente === "lista" ? "Lista propia " + fmtF(hoy()) : fuente === "marcas" ? marcasElegidas(4) + " " + fmtF(hoy()) : (sel.grupo.join(", ") || "Todo") + (sel.nivel.length ? " " + sel.nivel.join(", ") : "") + " " + fmtF(hoy()), alcance: textoAlcance(), op: { barra, perdida, minRetazo: minR }, res, cortado: null, fecha: hoy() };
   vista = "plan"; conf = ""; render(); scrollTo(0, 0);
 }
 function totales(p) {
@@ -94,14 +111,32 @@ function render() {
 }
 function chips(k, vals, txt) { return `<div class="co-chips">${vals.map((v) => `<button type="button" data-chip="${k}" data-v="${esc(v)}" aria-pressed="${sel[k].includes(v)}">${esc(txt ? txt(v) : v)}</button>`).join("")}</div>`; }
 function resumenPedido() { const p = pedido(); return p.length ? `<b>${f0(p.reduce((a, x) => a + x.cant, 0))}</b> piezas · <b>${f0(p.reduce((a, x) => a + x.cant * x.largo * kgm(x.d), 0))}</b> kg` : "Sin piezas por cortar"; }
+function vMarcas() {
+  const a = buscadas(), v = a.slice(0, verM), n = marcasAlcance().filter((x) => selM.has(x.k)).length;
+  const largos = (s) => { const l = [...s].sort((x, y) => x - y); return l.length > 1 ? f2(l[0]) + " a " + f2(l[l.length - 1]) + " m" : f2(l[0]) + " m"; };
+  return `<div class="ar-acc" style="margin:8px 0"><b>${f0(n)} elegida${n === 1 ? "" : "s"}</b><span class="sp"></span>${a.length ? `<button class="btn sm ghost" type="button" data-mtodas="1">Marcar ${f0(a.length)}</button>` : ""}${selM.size ? `<button class="btn sm ghost" type="button" data-mninguna="1">Limpiar</button>` : ""}</div>
+    ${v.map((x) => { const e = [...x.els]; return `<label class="co-mk"><input type="checkbox" data-mk="${esc(x.k)}"${selM.has(x.k) ? " checked" : ""}><span class="co-mt"><b>${esc(x.marca)}</b> Ø${x.d}<br><small>${f0(x.cant)} piezas · ${largos(x.largos)}<br>${esc(e.slice(0, 3).join(", "))}${e.length > 3 ? " y " + (e.length - 3) + " más" : ""}</small></span>${Formas.svg(x.largos.size > 1 && x.croquis ? { ...x.croquis, var: x.croquis.t !== "estribo" && x.croquis.t !== "vincha" } : x.croquis)}</label>`; }).join("") || `<div class="empty">Ninguna marca pendiente coincide.</div>`}
+    ${a.length > v.length ? `<div class="ar-acc" style="margin-top:8px"><button class="btn sm" type="button" data-mmas="1">Mostrar más (${f0(a.length - v.length)})</button></div>` : ""}`;
+}
+// Planes guardados antes de tener croquis: se arman con las marcas del plan y la planilla actual
+function formasPlan() {
+  if (plan.formas) return plan.formas;
+  const m = new Map(), cmUp = (l) => Math.ceil(Math.round(l * 1000) / 10 - 1e-9) / 100;
+  for (const r of plan.res) for (const p of r.patrones) for (const c of p.cortes) for (const x of c.marcas) { if (!x.marca) continue; const k = r.d + "|" + x.marca + "|" + c.largo; if (!m.has(k)) { const i = items.find((q) => q.diametro === r.d && q.marca === x.marca && Math.abs(cmUp(num(q.longitud)) - c.largo) < 0.001); m.set(k, { marca: x.marca, d: r.d, largo: c.largo, cant: 0, croquis: i ? i.croquis : null, els: {} }); } m.get(k).cant += x.cant; }
+  return (plan.formas = [...m.values()].sort((a, b) => a.d - b.d || a.marca.localeCompare(b.marca, "es", { numeric: true })));
+}
+const textoEls = (f, max = 99) => { const a = Object.entries(f.els || {}); return a.slice(0, max).map(([e, c]) => e + (a.length > 1 ? " (" + f0(c) + ")" : "")).join(", ") + (a.length > max ? " y " + (a.length - max) + " más" : ""); };
+function vFormas() {
+  return `<div class="co-fo">${formasPlan().map((f) => `<div><div class="co-ph"><span><b>${esc(f.marca)}</b> Ø${f.d}</span><span>${f0(f.cant)} de ${f2(f.largo)} m</span></div>${Formas.svg(f.croquis)}<small>${esc(textoEls(f, 6))}${Formas.nota(f.croquis) ? `<br><b class="rojo">${esc(Formas.nota(f.croquis))}</b>` : ""}</small></div>`).join("")}</div>`;
+}
 function vPedido() {
   const c = cortables(), malla = items.length - c.length;
-  let h = `<section class="obracard"><div class="co-chips"><button type="button" data-fuente="planilla" aria-pressed="${fuente === "planilla"}"${items.length ? "" : " disabled"}>Planilla de armado</button><button type="button" data-fuente="lista" aria-pressed="${fuente === "lista"}">Lista propia</button></div>`;
-  if (fuente === "planilla") h += `<span class="co-l">Elementos (sin marcar = todos)</span>${chips("grupo", uniq(c.map((i) => i.grupo)).sort())}
+  let h = `<section class="obracard"><div class="co-chips"><button type="button" data-fuente="planilla" aria-pressed="${fuente === "planilla"}"${items.length ? "" : " disabled"}>Planilla de armado</button><button type="button" data-fuente="marcas" aria-pressed="${fuente === "marcas"}"${items.length ? "" : " disabled"}>Por marcas</button><button type="button" data-fuente="lista" aria-pressed="${fuente === "lista"}">Lista propia</button></div>`;
+  if (fuente !== "lista") h += `<span class="co-l">Elementos (sin marcar = todos)</span>${chips("grupo", uniq(c.map((i) => i.grupo)).sort())}
     <span class="co-l">Niveles</span>${chips("nivel", uniq(c.filter((i) => !sel.grupo.length || sel.grupo.includes(i.grupo)).map((i) => i.nivel)).sort(ordNiv))}
     <span class="co-l">Diámetros</span>${chips("d", uniq(c.map((i) => i.diametro)).sort((a, b) => a - b), (d) => "Ø" + d)}
     <label class="chk" style="margin-top:12px"><input type="checkbox" id="pend"${pend ? " checked" : ""}>Solo lo que falta colocar según Control de armado</label>
-    ${malla ? `<span class="code">No se incluye la malla electrosoldada (menor a Ø6).</span>` : ""}`;
+    ${malla ? `<span class="code">No se incluye la malla electrosoldada (menor a Ø6).</span>` : ""}${fuente === "marcas" ? `<label class="fld" style="margin-top:12px"><span>Buscar marca o elemento</span><input type="search" id="qM" value="${esc(qM)}" placeholder="Ej.: E101, Mc.213, CH07"></label><div id="listaM">${vMarcas()}</div>` : ""}`;
   else h += `${items.length ? "" : `<span class="code">Esta obra no tiene planilla en Control de armado. Escribe la lista aquí.</span>`}
     <div class="tblw" style="margin-top:10px"><table class="cmp co-t"><thead><tr><th>Ø mm</th><th>Largo m</th><th>Piezas</th><th>Marca</th><th></th></tr></thead><tbody>${lista.map((r, i) => `<tr>${[["d", "numeric"], ["largo", "decimal"], ["cant", "numeric"], ["marca", "text"]].map(([k, im]) => `<td><input type="text" inputmode="${im}" data-li="${i}" data-k="${k}" value="${esc(r[k])}" aria-label="${k} fila ${i + 1}"></td>`).join("")}<td><button class="x" type="button" data-delfila="${i}" aria-label="Quitar fila">×</button></td></tr>`).join("")}</tbody></table></div>
     <div class="ar-acc" style="margin-top:8px"><button class="btn sm" type="button" data-masfila="1">Agregar fila</button></div>
@@ -132,6 +167,7 @@ function vPlan() {
       ${plan.res.map((r) => { const k = kgm(r.d); return `<tr><td>Ø${r.d}</td><td>${f0(r.metros * k)}</td><td><b>${f0(r.varillas)}</b></td><td>${f0(r.comprado * k)}</td><td>${f0(r.chatarra * k)}</td><td>${f0(r.retazos * k)}</td></tr>`; }).join("")}
       <tr><td><b>Total</b></td><td>${f0(t.neto)}</td><td><b>${f0(t.varillas)}</b></td><td>${f0(t.compra)}</td><td>${f0(t.cha)}</td><td>${f0(t.ret)}</td></tr></tbody></table></div></section>
     ${bloques}
+    ${formasPlan().length ? `<details class="sec" id="secFormas"><summary><span class="num">${f0(formasPlan().length)}</span><h2>Doblado por marca</h2><span class="sum">${(() => { const n = formasPlan().filter((f) => Formas.nota(f.croquis)).length; return n ? n + " por confirmar" : ""; })()}</span></summary><div class="body"></div></details>` : ""}
     ${sinTabla ? "" : plan.id ? `<section class="obracard">${plan.cortado ? `<span>Registrado como cortado el ${fmtF(plan.cortado)}.</span>` : `<span class="code">Cuando el taller termine, regístralo: se descuentan los retazos usados y se guardan los nuevos.</span><div class="ar-acc" style="margin-top:8px"><button class="btn sm${conf === "cortar" ? " primary" : ""}" type="button" data-cortado="1">${conf === "cortar" ? "Toca otra vez para confirmar" : "Registrar como cortado"}</button></div>`}</section>`
       : `<section class="obracard"><label class="fld"><span>Nombre del plan</span><input type="text" id="planNom" value="${esc(plan.nombre)}"></label><div class="ar-acc" style="margin-top:8px"><span class="sp"></span><button class="btn primary" type="button" data-guardar="1">Guardar plan</button></div></section>`}`;
 }
@@ -150,7 +186,7 @@ function vPlanes() {
 /* ---------- guardar ---------- */
 async function guardar() {
   const nombre = ($("#planNom").value || "").trim(); if (!nombre) return toast("Ponle un nombre al plan.");
-  const t = totales(plan), datos = { alcance: plan.alcance, op: plan.op, res: plan.res, fecha: plan.fecha };
+  const t = totales(plan), datos = { formas: formasPlan(), alcance: plan.alcance, op: plan.op, res: plan.res, fecha: plan.fecha };
   const { data, error } = await sb.from("cortes_planes").insert({ obra_id: obraId, nombre, varillas: t.varillas, kg: +t.compra.toFixed(1), datos }).select("id,nombre,varillas,kg,cortado,creado,creado_por").single();
   if (error) return toast("No se pudo guardar: " + error.message);
   plan.id = data.id; plan.nombre = nombre; planes.unshift(data); toast("Plan guardado."); render();
@@ -194,6 +230,9 @@ function excel() {
   const s2 = [["Ø (mm)", "Corte N°", "Cantidad", "Se corta de", "Largo (m)", "Cortes por barra", "Sobra (m)", "Destino", "Marcas"]];
   for (const r of plan.res) r.patrones.forEach((p, i) => s2.push([r.d, i + 1, p.n, p.retazo ? "Retazo" : "Varilla", p.largo, textoCorte(p), +p.sobra.toFixed(3), p.sobra < 0.0005 ? "" : p.reutilizable ? "Guardar" : "Chatarra", textoMarcas(p)]));
   const w2 = XLSX.utils.aoa_to_sheet(s2); w2["!cols"] = [8, 9, 9, 11, 9, 46, 9, 10, 60].map((wch) => ({ wch })); w2["!autofilter"] = { ref: "A1:I" + s2.length }; XLSX.utils.book_append_sheet(wb, w2, "Cortes");
+  const fo = formasPlan();
+  if (fo.length) { const s3 = [["Marca", "Ø (mm)", "Largo (m)", "Piezas", "Forma", "Medidas (cm)", "Elementos", "Nota"], ...fo.map((f) => [f.marca, f.d, f.largo, f.cant, f.croquis ? Formas.NOMBRE[f.croquis.t] : "", Formas.medidas(f.croquis), textoEls(f), Formas.nota(f.croquis)])];
+    const w3 = XLSX.utils.aoa_to_sheet(s3); w3["!cols"] = [11, 8, 10, 8, 12, 24, 60, 44].map((wch) => ({ wch })); w3["!autofilter"] = { ref: "A1:H" + s3.length }; XLSX.utils.book_append_sheet(wb, w3, "Doblado"); }
   entregar(XLSX.write(wb, { bookType: "xlsx", type: "array" }), limpio("Plan de corte " + (obra().nombre || "") + " " + plan.nombre) + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 async function pdf() {
@@ -226,21 +265,40 @@ async function pdf() {
     y += 3;
   }
   cabe(8); tx("Medidas en metros. En blanco: retazo que se guarda. En oscuro: chatarra.", M, y + 3, 7.2);
+  const fo = formasPlan();
+  if (fo.length) {
+    const barraT = (s) => { doc.setFillColor(77, 77, 77); doc.rect(M, y, W, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.text("DOBLADO POR MARCA", M + 2, y + 4.2); doc.text(s, M + W - 2, y + 4.2, { align: "right" }); y += 8; };
+    const H = 23, CW = (W - 4) / 2; doc.addPage(); cab(); barraT("medidas en cm, croquis sin escala");
+    fo.forEach((f, i) => {
+      if (i % 2 === 0 && i && y + 2 * H > Membrete.fin(doc)) { doc.addPage(); cab(); barraT("continúa"); } else if (i % 2 === 0 && i) y += H;
+      const x = M + (i % 2) * (CW + 4), n = Formas.nota(f.croquis);
+      doc.setDrawColor(200, 200, 200); doc.setLineWidth(0.15); doc.rect(x, y, CW, H - 2, "S");
+      tx(f.marca, x + 2, y + 4.6, 10.5, true); tx("Ø" + f.d, x + 24, y + 4.6, 9); tx(f0(f.cant) + (f.cant === 1 ? " pieza" : " piezas"), x + 2, y + 9.2, 9); tx("corte " + f2(Math.ceil(Math.round(f.largo * 1000) / 10 - 1e-9) / 100) + " m", x + 2, y + 13.4, 8);
+      Formas.pdf(doc, f.croquis, x + 32, y + 1, CW - 33, 13.5);
+      if (n) tx(n, x + CW - 2, y + 16, 6.6, true, { align: "right" });
+      doc.setFont("helvetica", "normal"); doc.setFontSize(6.6); const e = doc.splitTextToSize(textoEls(f, 8), CW - 4)[0] || ""; tx(e, x + 2, y + 19.4, 6.6);
+    });
+  }
   entregar(doc.output("blob"), limpio("Plan de corte " + (obra().nombre || "") + " " + plan.nombre) + ".pdf", "application/pdf");
 }
 
 /* ---------- eventos ---------- */
 const refrescar = () => { const r = $("#resPed"); if (r) r.innerHTML = resumenPedido(); };
+const pintarM = () => { const l = $("#listaM"); if (l) l.innerHTML = vMarcas(); refrescar(); };
 document.addEventListener("input", (e) => { const t = e.target, d = t.dataset;
-  if (d.li) { lista[+d.li][d.k] = t.value; refrescar(); } else if (d.op) op[d.op] = t.value; else if (d.nr) nuevoRet[d.nr] = t.value; else if (t.id === "pegar") pegar = t.value; });
+  if (d.li) { lista[+d.li][d.k] = t.value; refrescar(); } else if (d.op) op[d.op] = t.value; else if (d.nr) nuevoRet[d.nr] = t.value; else if (t.id === "pegar") pegar = t.value; else if (t.id === "qM") { qM = t.value; verM = 40; clearTimeout(t._t); t._t = setTimeout(pintarM, 200); } });
+document.addEventListener("toggle", (e) => { const s = e.target; if (s.id === "secFormas" && s.open && plan) { const b = s.querySelector(".body"); if (!b.innerHTML) b.innerHTML = vFormas(); } }, true);
 document.addEventListener("change", (e) => { const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} vista = "pedido"; fuente = "planilla"; cargar(); }
-  else if (t.id === "pend") { pend = t.checked; refrescar(); } else if (t.id === "usarRet") op.usarRet = t.checked; });
+  else if (t.id === "pend") { pend = t.checked; pintarM(); } else if (t.dataset.mk) { if (t.checked) selM.add(t.dataset.mk); else selM.delete(t.dataset.mk); pintarM(); } else if (t.id === "usarRet") op.usarRet = t.checked; });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b || ocupado) return; const d = b.dataset;
   if (d.vista) { vista = d.vista; conf = ""; return render(); }
   if (d.fuente) { fuente = d.fuente; return render(); }
   if (d.chip) { const v = d.chip === "d" ? +d.v : d.v, a = sel[d.chip]; sel[d.chip] = a.includes(v) ? a.filter((x) => x !== v) : [...a, v]; if (d.chip === "grupo") { const hay = new Set(cortables().filter((i) => !sel.grupo.length || sel.grupo.includes(i.grupo)).map((i) => i.nivel)); sel.nivel = sel.nivel.filter((n) => hay.has(n)); } return render(); }
+  if (d.mtodas) { for (const x of buscadas()) selM.add(x.k); return pintarM(); }
+  if (d.mninguna) { selM.clear(); return pintarM(); }
+  if (d.mmas) { verM += 100; return pintarM(); }
   if (d.masfila) { lista.push({ d: lista.length ? lista[lista.length - 1].d : "", largo: "", cant: "", marca: "" }); return render(); }
   if (d.delfila) { lista.splice(+d.delfila, 1); if (!lista.length) lista.push({ d: "", largo: "", cant: "", marca: "" }); return render(); }
   if (d.pegar) {

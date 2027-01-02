@@ -22,3 +22,13 @@
 .co-t td{padding:3px 4px}
 .co-pl{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
 .co-pl:first-of-type{border-top:0}
+.co-mk{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--line);cursor:pointer}
+.co-mk input{width:22px;height:22px;flex:none}
+.co-mt{flex:1;min-width:0;font-size:.9rem}
+.co-mt small,.co-fo small{color:var(--muted);overflow-wrap:anywhere}
+.co-mk .fo-c{width:150px;flex:none}
+.fo-c polyline{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.fo-c text{font-size:11px;fill:currentColor}
+.co-fo{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.co-fo>div{border:1px solid var(--line);border-radius:var(--rs);padding:8px 10px;min-width:0}
+.co-fo .fo-c{width:100%;max-width:230px;display:block;margin:0 auto}

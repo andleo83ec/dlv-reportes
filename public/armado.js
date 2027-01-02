@@ -324,7 +324,21 @@ function vistaImportar() {
       ${p.errores.length ? `<div class="note">${p.errores.slice(0, 6).map(esc).join("<br>")}${p.errores.length > 6 ? "<br>…y " + (p.errores.length - 6) + " más" : ""}</div>` : ""}
       ${p.regs.length ? `<label class="chk"><input type="checkbox" id="impRegs"${p.conRegs ? " checked" : ""}>Importar también los ${p.regs.length} registros llenados en el Excel</label>` : ""}
       <div class="ar-acc"><span class="sp"></span><button class="btn primary" type="button" data-importar="1"${ocupado ? " disabled" : ""}>${ocupado ? "Importando…" : "Importar " + p.filas.length + " filas"}</button></div>` : ""}
-  </section>`;
+  </section>${items.length ? `<section class="obracard"><h3 class="h3n">Croquis de doblado</h3>
+    <span class="code">Lee la forma y las medidas de cada marca en las láminas de despiece cargadas en Planos por elemento. Se dibujan en el PDF para taller de Cortes de hierro. Repítelo si cambias la base o las láminas.</span>
+    <div class="ar-acc"><span class="ar-sub">${items.filter((i) => i.croquis).length} de ${items.filter((i) => i.diametro >= 6).length} filas con croquis</span><span class="sp"></span><button class="btn sm" type="button" data-formas="1"${ocupado ? " disabled" : ""}>Leer de las láminas</button></div></section>` : ""}`;
+}
+async function leerFormas() {
+  if (ocupado) return; ocupado = true; render();
+  try {
+    const pags = await fetchAll(() => sb.from("planos_paginas").select("id,juego,pagina,texto").eq("obra_id", obraId).order("juego").order("pagina").order("id"));
+    const filas = Formas.asignar(items, Formas.leer(pags));
+    if (!filas.length) { toast("No se encontraron croquis en las láminas de esta obra."); return; }
+    const { data, error } = await sb.rpc("armado_guardar_croquis", { p_obra: obraId, p_filas: filas }); if (error) throw error;
+    const m = new Map(filas.map((f) => [f.id, f.croquis])); for (const i of items) if (m.has(i.id)) i.croquis = m.get(i.id);
+    toast(data + " filas con croquis; " + filas.filter((f) => !f.croquis.ok).length + " por confirmar.");
+  } catch (e) { toast("No se pudieron leer los croquis: " + (e.message || e)); }
+  finally { ocupado = false; render(); }
 }
 function leerExcel(file) {
   const rd = new FileReader();
@@ -557,6 +571,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.bcancel) { borr = null; render(); return; }
   if (b.dataset.bok) { borrarRegistro(b.dataset.bok); return; }
   if (b.dataset.nivelok) { if (confNivel === b.dataset.nivelok) nivelCompleto(b.dataset.nivelok); else { confNivel = b.dataset.nivelok; render(); } return; }
+  if (b.dataset.formas) { leerFormas(); return; }
   if (b.dataset.importar) { importar(); return; }
   if (b.id === "btnExcel") { try { exportarExcel(); } catch (err) { toast("No se pudo generar el Excel."); } return; }
   if (b.id === "btnPDF") { b.disabled = true; pdf().catch(() => toast("No se pudo generar el PDF.")).finally(() => (b.disabled = false)); }
