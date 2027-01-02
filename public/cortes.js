@@ -31,7 +31,7 @@ async function cargar() {
   if (!ob) { cargado = true; return render(); }
   let it = [], pu = {}, falla = "";
   try {
-    it = await todo(() => sb.from("armado_items").select("id,grupo,elemento,nivel,marca,diametro,longitud,piezas,croquis").eq("obra_id", ob).order("id"));
+    it = await todo(() => sb.from("armado_items").select("id,grupo,elemento,nivel,marca,diametro,longitud,piezas,kg_m,croquis").eq("obra_id", ob).order("id"));
     const rs = await todo(() => sb.from("armado_registros").select("item_id,piezas,creado").eq("obra_id", ob).order("creado", { ascending: false }).order("id"));
     for (const r of rs) if (!(r.item_id in pu)) pu[r.item_id] = num(r.piezas);
   } catch (e) { falla = "No se pudo leer la planilla de armado: " + (e.message || e); }
@@ -134,14 +134,20 @@ function buscarForma(d, marca, largo) {
 // Piezas que salen de una varilla, en el orden de los cortes, con su forma y elementos
 const piezasDe = (r, p) => p.cortes.flatMap((c) => c.marcas.filter((x) => x.marca).map((x) => ({ marca: x.marca, cant: x.cant, largo: c.largo, f: buscarForma(r.d, x.marca, c.largo) })));
 const vDobleces = (r, p) => { const a = piezasDe(r, p).filter((z) => z.f); return a.length ? `<div class="co-fo">${a.map((z) => `<div><div class="co-ph"><b>${esc(z.marca)}</b><span>${f0(z.cant)} de ${f2(z.largo)} m</span></div>${Formas.svg(z.f.croquis)}<small>${esc(((e) => e.slice(0, 4).join(", ") + (e.length > 4 ? " y " + (e.length - 4) + " más" : ""))(Object.keys(z.f.els || {})))}${Formas.nota(z.f.croquis) ? `<br><b class="rojo">${esc(Formas.nota(z.f.croquis))}</b>` : ""}</small></div>`).join("")}</div>` : ""; };
+// Cuadre con Control de armado: la malla no se corta de varilla, se muestra aparte con los mismos filtros
+function vCuadre() {
+  const en = items.filter((i) => (!sel.grupo.length || sel.grupo.includes(i.grupo)) && (!sel.nivel.length || sel.nivel.includes(i.nivel))), kgs = (a) => a.reduce((s, i) => s + faltan(i) * num(i.longitud) * (num(i.kg_m) || kgm(i.diametro)), 0);
+  const ma = sel.d.length || fuente === "marcas" ? [] : en.filter((i) => i.diametro < 6); if (!ma.length) return items.some((i) => i.diametro < 6) ? `<span class="code">No se incluye la malla electrosoldada (menor a Ø6).</span>` : "";
+  const v = kgs(alcance()), m = kgs(ma); return `<span class="code">Varilla <b>${f0(v)} kg</b> + malla electrosoldada <b>${f0(m)} kg</b> = <b>${f0(v + m)} kg</b> en Control de armado${pend ? " (sin lo ya colocado)" : ""}. La malla se compra en paneles y no entra en los cortes.</span>`;
+}
 function vPedido() {
-  const c = cortables(), malla = items.length - c.length;
+  const c = cortables();
   let h = `<section class="obracard"><div class="co-chips"><button type="button" data-fuente="planilla" aria-pressed="${fuente === "planilla"}"${items.length ? "" : " disabled"}>Planilla de armado</button><button type="button" data-fuente="marcas" aria-pressed="${fuente === "marcas"}"${items.length ? "" : " disabled"}>Por marcas</button><button type="button" data-fuente="lista" aria-pressed="${fuente === "lista"}">Lista propia</button></div>`;
   if (fuente !== "lista") h += `<span class="co-l">Elementos (sin marcar = todos)</span>${chips("grupo", uniq(c.map((i) => i.grupo)).sort())}
     <span class="co-l">Niveles</span>${chips("nivel", uniq(c.filter((i) => !sel.grupo.length || sel.grupo.includes(i.grupo)).map((i) => i.nivel)).sort(ordNiv))}
     <span class="co-l">Diámetros</span>${chips("d", uniq(c.map((i) => i.diametro)).sort((a, b) => a - b), (d) => "Ø" + d)}
     <label class="chk" style="margin-top:12px"><input type="checkbox" id="pend"${pend ? " checked" : ""}>Solo lo que falta colocar según Control de armado</label>
-    ${malla ? `<span class="code">No se incluye la malla electrosoldada (menor a Ø6).</span>` : ""}${fuente === "marcas" ? `<label class="fld" style="margin-top:12px"><span>Buscar marca o elemento</span><input type="search" id="qM" value="${esc(qM)}" placeholder="Ej.: E101, Mc.213, CH07"></label><div id="listaM">${vMarcas()}</div>` : ""}`;
+    <div id="cuadre">${vCuadre()}</div>${fuente === "marcas" ? `<label class="fld" style="margin-top:12px"><span>Buscar marca o elemento</span><input type="search" id="qM" value="${esc(qM)}" placeholder="Ej.: E101, Mc.213, CH07"></label><div id="listaM">${vMarcas()}</div>` : ""}`;
   else h += `${items.length ? "" : `<span class="code">Esta obra no tiene planilla en Control de armado. Escribe la lista aquí.</span>`}
     <div class="tblw" style="margin-top:10px"><table class="cmp co-t"><thead><tr><th>Ø mm</th><th>Largo m</th><th>Piezas</th><th>Marca</th><th></th></tr></thead><tbody>${lista.map((r, i) => `<tr>${[["d", "numeric"], ["largo", "decimal"], ["cant", "numeric"], ["marca", "text"]].map(([k, im]) => `<td><input type="text" inputmode="${im}" data-li="${i}" data-k="${k}" value="${esc(r[k])}" aria-label="${k} fila ${i + 1}"></td>`).join("")}<td><button class="x" type="button" data-delfila="${i}" aria-label="Quitar fila">×</button></td></tr>`).join("")}</tbody></table></div>
     <div class="ar-acc" style="margin-top:8px"><button class="btn sm" type="button" data-masfila="1">Agregar fila</button></div>
@@ -292,7 +298,7 @@ document.addEventListener("input", (e) => { const t = e.target, d = t.dataset;
   if (d.li) { lista[+d.li][d.k] = t.value; refrescar(); } else if (d.op) op[d.op] = t.value; else if (d.nr) nuevoRet[d.nr] = t.value; else if (t.id === "pegar") pegar = t.value; else if (t.id === "qM") { qM = t.value; verM = 40; clearTimeout(t._t); t._t = setTimeout(pintarM, 200); } });
 document.addEventListener("change", (e) => { const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} vista = "pedido"; fuente = "planilla"; cargar(); }
-  else if (t.id === "pend") { pend = t.checked; pintarM(); } else if (t.dataset.mk) { if (t.checked) selM.add(t.dataset.mk); else selM.delete(t.dataset.mk); pintarM(); } else if (t.id === "usarRet") op.usarRet = t.checked; });
+  else if (t.id === "pend") { pend = t.checked; const q = $("#cuadre"); if (q) q.innerHTML = vCuadre(); pintarM(); } else if (t.dataset.mk) { if (t.checked) selM.add(t.dataset.mk); else selM.delete(t.dataset.mk); pintarM(); } else if (t.id === "usarRet") op.usarRet = t.checked; });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b || ocupado) return; const d = b.dataset;
   if (d.vista) { vista = d.vista; conf = ""; return render(); }

@@ -252,6 +252,10 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
 4. La comparación es automática: completo, incompleto, exceso, traslape corto (menor al del cuadro) y longitud distinta (más de 2 %).
    **Resumen** muestra el avance por tipo y la matriz elemento × nivel en kg. **Excel** exporta la comparación y **Informe PDF** arma el informe con el panel fotográfico y firmas.
 
+## Control de armado: resumen por diámetro
+
+**Resumen → Por diámetro** separa varilla (Ø6 o más) y malla electrosoldada, con subtotales; también sale en el Excel y el informe PDF, y hay filtro por diámetro. «Total varilla» es el número que usa Cortes de hierro.
+
 ## Control de armado: borrar registros
 
 Solo el administrador puede borrar (o modificar) un registro guardado: ficha del elemento → **Historial** → **Borrar**, con motivo obligatorio. Si se guardó junto con otros

@@ -23,7 +23,7 @@ const MAX_FOTOS = 4;
 
 let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let items = [], regs = {}, cargado = false, sinTabla = false;
-let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", q: "" };
+let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", d: "", q: "" };
 let form = null, abiertos = {}, histAb = {}, confNivel = "", imp = null, ocupado = false;
 let borr = null, borrados = null;   // borrado en curso { id, motivo } y bitácora de borrados (solo administrador)
 let mk = null;   // registro por marca: { key, sel: {item_id: piezas}, q }
@@ -75,8 +75,20 @@ function resumen(lista) {
     if (e.est === "PENDIENTE") pend++; else if (e.est === "INCOMPLETO") inc++; else if (e.est === "EXCESO") exc++; else comp++; }
   return { kt, kc, p: kt ? kc / kt * 100 : 0, pend, inc, exc, al, comp, n: lista.length };
 }
+// Ø menor a 6 mm es malla electrosoldada: viene en paneles, no se corta de varilla (igual criterio que Cortes de hierro)
+const esMalla = (it) => it.diametro < 6;
+const txtDiam = (d) => d === "malla" ? "malla electrosoldada" : d === "varilla" ? "solo varilla" : d ? "Ø" + d : "";
+function porDiametro(lista) {
+  const m = new Map(); for (const it of lista) { if (!m.has(it.diametro)) m.set(it.diametro, []); m.get(it.diametro).push(it); }
+  const fila = (t, its, tot) => { const s = resumen(its); return { t, tot, marcas: new Set(its.map((i) => i.marca)).size, pz: its.reduce((a, i) => a + num(i.piezas), 0), ml: its.reduce((a, i) => a + num(i.piezas) * num(i.longitud), 0), kt: s.kt, kc: s.kc, p: s.p }; };
+  const v = lista.filter((i) => !esMalla(i)), ma = lista.filter(esMalla), f = [...m.entries()].sort((a, b) => a[0] - b[0]).filter(([d]) => d >= 6).map(([d, its]) => fila("Ø" + d, its));
+  if (v.length) f.push(fila("Total varilla", v, true));
+  if (ma.length) { for (const x of uniq(ma.map((i) => i.marca.replace(/ [HV]$/, "")))) f.push(fila("Malla " + x, ma.filter((i) => i.marca.replace(/ [HV]$/, "") === x))); }
+  if (v.length && ma.length) f.push(fila("Total general", lista, true));
+  return f;
+}
 const elementos = () => { const m = new Map(); for (const it of items) { if (!m.has(it.elemento)) m.set(it.elemento, []); m.get(it.elemento).push(it); } return m; };
-const filtrados = () => items.filter((it) => (!filtro.grupo || it.grupo === filtro.grupo) && (!filtro.tipo || it.tipo === filtro.tipo) &&
+const filtrados = () => items.filter((it) => (!filtro.grupo || it.grupo === filtro.grupo) && (!filtro.tipo || it.tipo === filtro.tipo) && (!filtro.d || (filtro.d === "malla" ? esMalla(it) : filtro.d === "varilla" ? !esMalla(it) : it.diametro === +filtro.d)) &&
   (!filtro.q || (it.elemento + " " + (it.eje || "") + " " + it.marca).toLowerCase().includes(filtro.q.toLowerCase())));
 const uniq = (a) => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, "es", { numeric: true }));
 const pillEst = (e) => `<span class="ar-est ${e.toLowerCase()}">${e === "PENDIENTE" ? "Pendiente" : e === "COMPLETO" ? "Completo" : e === "INCOMPLETO" ? "Incompleto" : "Exceso"}</span>`;
@@ -154,6 +166,7 @@ function filtrosHTML() {
   return `<div class="ar-filtros">
     ${grupos.length > 1 ? `<label class="fld"><span>Grupo</span><select data-f="grupo"><option value="">Todos</option>${grupos.map((g) => `<option${g === filtro.grupo ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></label>` : ""}
     <label class="fld"><span>Tipo</span><select data-f="tipo"><option value="">Todos</option>${tipos.map((g) => `<option${g === filtro.tipo ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
+    <label class="fld"><span>Diámetro</span><select data-f="d"><option value="">Todos</option>${[...(items.some(esMalla) ? [["varilla", "Solo varilla"]] : []), ...[...new Set(items.filter((i) => !esMalla(i)).map((i) => i.diametro))].sort((a, b) => a - b).map((d) => [String(d), "Ø" + d]), ...(items.some(esMalla) ? [["malla", "Malla electrosoldada"]] : [])].map(([v, t]) => `<option value="${v}"${v === filtro.d ? " selected" : ""}>${t}</option>`).join("")}</select></label>
     <label class="fld"><span>Buscar</span><input type="search" data-f="q" value="${esc(filtro.q)}" placeholder="Elemento, eje o marca"></label></div>`;
 }
 function vistaLista() {
@@ -243,6 +256,9 @@ function vistaResumen() {
   const filas = [...els.entries()].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true }));
   const porTipo = new Map(); for (const it of lista) { const k = it.tipo || "—"; if (!porTipo.has(k)) porTipo.set(k, []); porTipo.get(k).push(it); }
   return kpis(resumen(lista)) + filtrosHTML() + `
+    <section class="obracard"><h3 class="h3n">Por diámetro</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Ø</th><th>kg teórico</th><th>kg colocado</th><th>Avance</th><th>Marcas</th><th>Piezas</th><th>Metros</th></tr></thead><tbody>
+      ${porDiametro(lista).map((f) => `<tr${f.tot ? ' class="ar-tot"' : ""}><td>${esc(f.t)}</td><td>${kg(f.kt, 0)}</td><td>${kg(f.kc, 0)}</td><td>${pct(f.p)}</td><td>${f.marcas}</td><td>${/Malla|general/.test(f.t) ? "—" : kg(f.pz, 0)}</td><td>${/Malla|general/.test(f.t) ? "—" : kg(f.ml, 0)}</td></tr>`).join("")}
+    </tbody></table></div>${lista.some(esMalla) ? `<span class="code">La malla viene en paneles y se compra aparte; Cortes de hierro solo trabaja con «Total varilla».</span>` : ""}</section>
     <section class="obracard"><h3 class="h3n">Por tipo</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Tipo</th><th>Elementos</th><th>kg teórico</th><th>kg colocado</th><th>Avance</th><th>Alertas</th></tr></thead><tbody>
       ${[...porTipo.entries()].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true })).map(([t, its]) => { const s = resumen(its); return `<tr><td>${esc(t)}</td><td>${new Set(its.map((i) => i.elemento)).size}</td><td>${kg(s.kt, 0)}</td><td>${kg(s.kc, 0)}</td><td>${pct(s.p)}</td><td class="${s.al ? "rojo" : ""}">${s.al}</td></tr>`; }).join("")}
     </tbody></table></div></section>
@@ -454,6 +470,8 @@ function exportarExcel() {
   const ws = XLSX.utils.json_to_sheet(filas);
   ws["!cols"] = [26, 10, 11, 8, 6, 6, 16, 7, 8, 11, 6, 8, 8, 9, 9, 11, 9, 9, 9, 16, 24, 6, 9, 11, 24].map((w) => ({ wch: w }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Control");
+  const wd = XLSX.utils.json_to_sheet(porDiametro(lista).map((f) => ({ "Diámetro": f.t, "kg teórico": +f.kt.toFixed(1), "kg colocado": +f.kc.toFixed(1), "Avance %": +f.p.toFixed(1), Marcas: f.marcas, Piezas: /Malla|general/.test(f.t) ? null : f.pz, Metros: /Malla|general/.test(f.t) ? null : +f.ml.toFixed(1) })));
+  wd["!cols"] = [18, 12, 12, 10, 9, 10, 12].map((w) => ({ wch: w })); XLSX.utils.book_append_sheet(wb, wd, "Por diámetro");
   const name = `Control de armado ${(obra().nombre || "").replace(/[\\/:*?"<>|]/g, "")}${vista === "ficha" && elSel ? " " + elSel : ""} ${hoy()}.xlsx`;
   const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
   const file = new File([out], name, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -472,7 +490,7 @@ async function pdf() {
   const o = obra(), ficha = vista === "ficha" && elSel, lista = ficha ? items.filter((i) => i.elemento === elSel) : filtrados(), s = resumen(lista);
   const need = (h) => { if (y + h > Membrete.fin(doc)) { doc.addPage(); cab(); } };
   const bar = (t) => { need(8); doc.setFillColor(...NAVY); doc.rect(M, y, W, 5.5, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(7.6); doc.setTextColor(255, 255, 255); doc.text(t, M + 2, y + 3.8); y += 7; };
-  let pg = 0; const alcance = ficha ? "elemento " + elSel : (filtro.tipo || filtro.grupo || "todos los elementos") + (filtro.q ? " (filtro «" + filtro.q + "»)" : "");
+  let pg = 0; const alcance = ficha ? "elemento " + elSel : (filtro.tipo || filtro.grupo || "todos los elementos") + (filtro.d ? " · " + txtDiam(filtro.d) : "") + (filtro.q ? " (filtro «" + filtro.q + "»)" : "");
   const cab = () => { y = Membrete.encabezado(doc, { titulo: "INFORME DE CONTROL DE ARMADO" + (ficha ? " — " + elSel : ""), sub: "Obra: " + (o.nombre || "—") + "   ·   Alcance: " + alcance, meta: [["FECHA", fmtF(hoy())]], pagina: ++pg, izq: M, der: M + W }); };
   cab();
   const kp = [["kg teórico", kg(s.kt, 1)], ["kg colocado", kg(s.kc, 1)], ["Avance", pct(s.p)], ["Completas", s.comp + " de " + s.n], ["Pendientes", String(s.pend)], ["Incompletas / exceso", s.inc + " / " + s.exc], ["Con alerta", String(s.al)]];
@@ -491,6 +509,10 @@ async function pdf() {
     y += 4;
   };
   const COL = { COMPLETO: [226, 244, 232], INCOMPLETO: [255, 244, 214], EXCESO: [253, 226, 226], PENDIENTE: null };
+  if (lista.length) {
+    bar("RESUMEN POR DIÁMETRO"); const f = porDiametro(lista), np = (x) => /Malla|general/.test(x.t);
+    tabla([["Diámetro", 30], ["kg teórico", 16], ["kg colocado", 16], ["Avance", 12], ["Marcas", 12], ["Piezas", 14], ["Metros", 16]], f.map((x) => [x.t, kg(x.kt), kg(x.kc), pct(x.p), x.marcas, np(x) ? "—" : kg(x.pz, 0), np(x) ? "—" : kg(x.ml, 1)]), (i) => f[i].tot ? [235, 237, 242] : null);
+  }
   if (!ficha) {
     bar("RESUMEN POR ELEMENTO");
     const els = new Map(); for (const it of lista) { if (!els.has(it.elemento)) els.set(it.elemento, []); els.get(it.elemento).push(it); }
