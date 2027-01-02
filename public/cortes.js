@@ -121,14 +121,19 @@ function vMarcas() {
 // Planes guardados antes de tener croquis: se arman con las marcas del plan y la planilla actual
 function formasPlan() {
   if (plan.formas) return plan.formas;
-  const m = new Map(), cmUp = (l) => Math.ceil(Math.round(l * 1000) / 10 - 1e-9) / 100;
-  for (const r of plan.res) for (const p of r.patrones) for (const c of p.cortes) for (const x of c.marcas) { if (!x.marca) continue; const k = r.d + "|" + x.marca + "|" + c.largo; if (!m.has(k)) { const i = items.find((q) => q.diametro === r.d && q.marca === x.marca && Math.abs(cmUp(num(q.longitud)) - c.largo) < 0.001); m.set(k, { marca: x.marca, d: r.d, largo: c.largo, cant: 0, croquis: i ? i.croquis : null, els: {} }); } m.get(k).cant += x.cant; }
+  const m = new Map();
+  for (const r of plan.res) for (const p of r.patrones) for (const c of p.cortes) for (const x of c.marcas) { if (!x.marca) continue; const k = r.d + "|" + x.marca + "|" + c.largo; if (!m.has(k)) { const i = items.find((q) => q.diametro === r.d && q.marca === x.marca && Math.abs(cmArriba(num(q.longitud)) - c.largo) < 0.001); m.set(k, { marca: x.marca, d: r.d, largo: c.largo, cant: 0, croquis: i ? i.croquis : null, els: {} }); } m.get(k).cant += x.cant; }
   return (plan.formas = [...m.values()].sort((a, b) => a.d - b.d || a.marca.localeCompare(b.marca, "es", { numeric: true })));
 }
 const textoEls = (f, max = 99) => { const a = Object.entries(f.els || {}); return a.slice(0, max).map(([e, c]) => e + (a.length > 1 ? " (" + f0(c) + ")" : "")).join(", ") + (a.length > max ? " y " + (a.length - max) + " más" : ""); };
-function vFormas() {
-  return `<div class="co-fo">${formasPlan().map((f) => `<div><div class="co-ph"><span><b>${esc(f.marca)}</b> Ø${f.d}</span><span>${f0(f.cant)} de ${f2(f.largo)} m</span></div>${Formas.svg(f.croquis)}<small>${esc(textoEls(f, 6))}${Formas.nota(f.croquis) ? `<br><b class="rojo">${esc(Formas.nota(f.croquis))}</b>` : ""}</small></div>`).join("")}</div>`;
+const cmArriba = (l) => Math.ceil(Math.round(l * 1000) / 10 - 1e-9) / 100;      // mismo redondeo que el motor de cortes
+function buscarForma(d, marca, largo) {
+  if (!plan._f) { plan._f = new Map(); for (const f of formasPlan()) { const k = f.d + "|" + f.marca + "|" + cmArriba(f.largo).toFixed(2), a = plan._f.get(k); if (!a) plan._f.set(k, { ...f, els: { ...f.els } }); else { a.cant += f.cant; for (const e in f.els) a.els[e] = (a.els[e] || 0) + f.els[e]; } } }
+  return plan._f.get(d + "|" + marca + "|" + largo.toFixed(2));
 }
+// Piezas que salen de una varilla, en el orden de los cortes, con su forma y elementos
+const piezasDe = (r, p) => p.cortes.flatMap((c) => c.marcas.filter((x) => x.marca).map((x) => ({ marca: x.marca, cant: x.cant, largo: c.largo, f: buscarForma(r.d, x.marca, c.largo) })));
+const vDobleces = (r, p) => { const a = piezasDe(r, p).filter((z) => z.f); return a.length ? `<div class="co-fo">${a.map((z) => `<div><div class="co-ph"><b>${esc(z.marca)}</b><span>${f0(z.cant)} de ${f2(z.largo)} m</span></div>${Formas.svg(z.f.croquis)}<small>${esc(((e) => e.slice(0, 4).join(", ") + (e.length > 4 ? " y " + (e.length - 4) + " más" : ""))(Object.keys(z.f.els || {})))}${Formas.nota(z.f.croquis) ? `<br><b class="rojo">${esc(Formas.nota(z.f.croquis))}</b>` : ""}</small></div>`).join("")}</div>` : ""; };
 function vPedido() {
   const c = cortables(), malla = items.length - c.length;
   let h = `<section class="obracard"><div class="co-chips"><button type="button" data-fuente="planilla" aria-pressed="${fuente === "planilla"}"${items.length ? "" : " disabled"}>Planilla de armado</button><button type="button" data-fuente="marcas" aria-pressed="${fuente === "marcas"}"${items.length ? "" : " disabled"}>Por marcas</button><button type="button" data-fuente="lista" aria-pressed="${fuente === "lista"}">Lista propia</button></div>`;
@@ -157,7 +162,7 @@ function vPlan() {
   const bloques = plan.res.map((r) => `<details class="sec"${plan.res.length === 1 ? " open" : ""}><summary><span class="num">${f0(r.varillas)}</span><h2>Ø${r.d}</h2><span class="sum">${r.patrones.length === 1 ? "1 tipo de corte" : r.patrones.length + " tipos de corte"} · sobra ${f1(r.desperdicio * 100)} %</span></summary><div class="body">
     ${r.patrones.map((p) => `<div class="co-p"><div class="co-ph"><span><b>${f0(p.n)}</b> ${p.retazo ? "retazo" + (p.n > 1 ? "s" : "") + " de " + f2(p.largo) + " m" : "varilla" + (p.n > 1 ? "s" : "")}</span><span>${p.sobra > 0.0005 ? (p.reutilizable ? "retazo " : "sobra ") + f2(p.sobra) + " m" : "sin sobra"}</span></div>
       <div class="co-b">${p.cortes.map((c) => Array.from({ length: c.cant }, () => `<i style="width:${(c.largo / p.largo * 100).toFixed(2)}%">${c.largo / p.largo > 0.09 ? f2(c.largo) : ""}</i>`).join("")).join("")}${p.sobra > 0.0005 ? `<i class="${p.reutilizable ? "ret" : "cha"}" style="flex:1"></i>` : ""}</div>
-      <div class="co-m">${p.cortes.map((c) => `${c.cant} de ${f2(c.largo)} m${marcasTxt(c) ? " (" + marcasTxt(c) + ")" : ""}`).join(" + ")}</div></div>`).join("")}</div></details>`).join("");
+      <div class="co-m">${p.cortes.map((c) => `${c.cant} de ${f2(c.largo)} m${marcasTxt(c) ? " (" + marcasTxt(c) + ")" : ""}`).join(" + ")}</div>${vDobleces(r, p)}</div>`).join("")}</div></details>`).join("");
   const fuera = plan.res.flatMap((r) => r.fuera.map((x) => `Ø${r.d} ${x.marca || ""} de ${f2(x.largo)} m (${f0(x.cant)})`));
   return `<div class="ar-fh"><div><h1 class="ar-t">${esc(plan.nombre)}</h1><span class="ar-sub">${esc(plan.alcance)} · varilla de ${f2(plan.op.barra)} m</span></div></div>
     ${fuera.length ? `<div class="note"><b>No caben en la varilla y quedaron fuera:</b> ${fuera.map(esc).join("; ")}. Hay que dividirlas con traslape.</div>` : ""}
@@ -167,7 +172,6 @@ function vPlan() {
       ${plan.res.map((r) => { const k = kgm(r.d); return `<tr><td>Ø${r.d}</td><td>${f0(r.metros * k)}</td><td><b>${f0(r.varillas)}</b></td><td>${f0(r.comprado * k)}</td><td>${f0(r.chatarra * k)}</td><td>${f0(r.retazos * k)}</td></tr>`; }).join("")}
       <tr><td><b>Total</b></td><td>${f0(t.neto)}</td><td><b>${f0(t.varillas)}</b></td><td>${f0(t.compra)}</td><td>${f0(t.cha)}</td><td>${f0(t.ret)}</td></tr></tbody></table></div></section>
     ${bloques}
-    ${formasPlan().length ? `<details class="sec" id="secFormas"><summary><span class="num">${f0(formasPlan().length)}</span><h2>Doblado por marca</h2><span class="sum">${(() => { const n = formasPlan().filter((f) => Formas.nota(f.croquis)).length; return n ? n + " por confirmar" : ""; })()}</span></summary><div class="body"></div></details>` : ""}
     ${sinTabla ? "" : plan.id ? `<section class="obracard">${plan.cortado ? `<span>Registrado como cortado el ${fmtF(plan.cortado)}.</span>` : `<span class="code">Cuando el taller termine, regístralo: se descuentan los retazos usados y se guardan los nuevos.</span><div class="ar-acc" style="margin-top:8px"><button class="btn sm${conf === "cortar" ? " primary" : ""}" type="button" data-cortado="1">${conf === "cortar" ? "Toca otra vez para confirmar" : "Registrar como cortado"}</button></div>`}</section>`
       : `<section class="obracard"><label class="fld"><span>Nombre del plan</span><input type="text" id="planNom" value="${esc(plan.nombre)}"></label><div class="ar-acc" style="margin-top:8px"><span class="sp"></span><button class="btn primary" type="button" data-guardar="1">Guardar plan</button></div></section>`}`;
 }
@@ -249,36 +253,35 @@ async function pdf() {
   fila(["Total", f0(t.neto), f0(t.varillas), f0(t.compra), f0(t.cha), f0(t.ret)], true); y += 4;
   const fuera = plan.res.flatMap((r) => r.fuera.map((x) => `Ø${r.d} ${x.marca || ""} de ${f2(x.largo)} m (${f0(x.cant)})`));
   if (fuera.length) { doc.setFontSize(8); for (const l of doc.splitTextToSize("NO INCLUIDO, no cabe en la varilla: " + fuera.join("; "), W)) { cabe(5); tx(l, M, y + 2, 8, true); y += 4; } y += 2; }
+  const HD = 22.5;
   for (const r of plan.res) {
     const tit = (s) => { doc.setFillColor(77, 77, 77); doc.rect(M, y, W, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.text(`Ø${r.d} mm`, M + 2, y + 4.2); doc.text(s, M + W - 2, y + 4.2, { align: "right" }); y += 8; };
     cabe(28); tit(f0(r.varillas) + " varillas");
     r.patrones.forEach((p, i) => {
-      doc.setFont("helvetica", "normal"); doc.setFontSize(7.2); const ls = doc.splitTextToSize(textoCorte(p) + " m" + (textoMarcas(p) ? "   |   " + textoMarcas(p) : ""), W - 30), h = 7.5 + ls.length * 3.2;
-      if (cabe(h)) tit("continúa");
+      doc.setFont("helvetica", "normal"); doc.setFontSize(7.2); const pz = piezasDe(r, p).filter((z) => z.f), ls = doc.splitTextToSize(textoCorte(p) + " m" + (!pz.length && textoMarcas(p) ? "   |   " + textoMarcas(p) : ""), W - 30), h = 7.5 + ls.length * 3.2;
+      if (cabe(h + (pz.length ? HD + 1 : 0))) tit("continúa");
       tx(f0(p.n), M + 11, y + 4.4, 12, true, { align: "right" }); tx(p.retazo ? "retazo" : "var.", M + 12.5, y + 4.4, 7);
       const x0 = M + 26, bw = (W - 26) * p.largo / Math.max(plan.op.barra, ...r.patrones.map((q) => q.largo)); let x = x0;
       doc.setDrawColor(77, 77, 77); doc.setLineWidth(0.2);
       for (const c of p.cortes) for (let k = 0; k < c.cant; k++) { const w = bw * c.largo / p.largo; doc.setFillColor(222, 221, 217); doc.rect(x, y, w, 5, "FD"); if (w > 8) tx(f2(c.largo), x + w / 2, y + 3.5, 7, false, { align: "center" }); x += w; }
       if (p.sobra > 0.0005) { const w = x0 + bw - x; if (w > 0.1) { if (!p.reutilizable) { doc.setFillColor(77, 77, 77); doc.rect(x, y, w, 5, "FD"); } else { doc.rect(x, y, w, 5, "S"); if (w > 18) tx("guardar " + f2(p.sobra), x + w / 2, y + 3.5, 6.6, false, { align: "center" }); } } }
       ls.forEach((l, j) => tx(l, x0, y + 8 + j * 3.2, 7.2)); y += h;
+      // doblado de cada pieza que sale de esta varilla, debajo de la barra
+      pz.forEach((z, q) => {
+        if (q % 3 === 0 && cabe(HD)) tit("continúa");
+        const cw = (W - 26) / 3, cx = x0 + (q % 3) * cw, w = cw - 2, n = Formas.nota(z.f.croquis);
+        doc.setDrawColor(205, 205, 205); doc.setLineWidth(0.15); doc.rect(cx, y, w, HD - 1.5, "S");
+        tx(z.marca, cx + 1.5, y + 3.6, 8.4, true); tx(f0(z.cant) + " de " + f2(z.largo) + " m", cx + w - 1.5, y + 3.6, 7.2, false, { align: "right" });
+        Formas.pdf(doc, z.f.croquis, cx + 1, y + 4, w - 2, 11.5);
+        if (n) tx(n, cx + 1.5, y + 17.2, 5.8, true);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(6); const e = Object.keys(z.f.els || {}); let k = e.length, t = ""; do { t = e.slice(0, k).join(", ") + (k < e.length ? " y " + (e.length - k) + " más" : ""); } while (doc.getTextWidth(t) > w - 3 && --k > 0); tx(t, cx + 1.5, y + 20.2, 6);
+        if (q % 3 === 2 || q === pz.length - 1) y += HD;
+      });
+      if (pz.length) y += 1.5;
     });
     y += 3;
   }
-  cabe(8); tx("Medidas en metros. En blanco: retazo que se guarda. En oscuro: chatarra.", M, y + 3, 7.2);
-  const fo = formasPlan();
-  if (fo.length) {
-    const barraT = (s) => { doc.setFillColor(77, 77, 77); doc.rect(M, y, W, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.text("DOBLADO POR MARCA", M + 2, y + 4.2); doc.text(s, M + W - 2, y + 4.2, { align: "right" }); y += 8; };
-    const H = 23, CW = (W - 4) / 2; doc.addPage(); cab(); barraT("medidas en cm, croquis sin escala");
-    fo.forEach((f, i) => {
-      if (i % 2 === 0 && i && y + 2 * H > Membrete.fin(doc)) { doc.addPage(); cab(); barraT("continúa"); } else if (i % 2 === 0 && i) y += H;
-      const x = M + (i % 2) * (CW + 4), n = Formas.nota(f.croquis);
-      doc.setDrawColor(200, 200, 200); doc.setLineWidth(0.15); doc.rect(x, y, CW, H - 2, "S");
-      tx(f.marca, x + 2, y + 4.6, 10.5, true); tx("Ø" + f.d, x + 24, y + 4.6, 9); tx(f0(f.cant) + (f.cant === 1 ? " pieza" : " piezas"), x + 2, y + 9.2, 9); tx("corte " + f2(Math.ceil(Math.round(f.largo * 1000) / 10 - 1e-9) / 100) + " m", x + 2, y + 13.4, 8);
-      Formas.pdf(doc, f.croquis, x + 32, y + 1, CW - 33, 13.5);
-      if (n) tx(n, x + CW - 2, y + 16, 6.6, true, { align: "right" });
-      doc.setFont("helvetica", "normal"); doc.setFontSize(6.6); const e = doc.splitTextToSize(textoEls(f, 8), CW - 4)[0] || ""; tx(e, x + 2, y + 19.4, 6.6);
-    });
-  }
+  cabe(8); tx("Cortes en metros y doblados en centímetros, sin escala. En blanco: retazo que se guarda. En oscuro: chatarra. Línea entrecortada: forma por confirmar.", M, y + 3, 7.2);
   entregar(doc.output("blob"), limpio("Plan de corte " + (obra().nombre || "") + " " + plan.nombre) + ".pdf", "application/pdf");
 }
 
@@ -287,7 +290,6 @@ const refrescar = () => { const r = $("#resPed"); if (r) r.innerHTML = resumenPe
 const pintarM = () => { const l = $("#listaM"); if (l) l.innerHTML = vMarcas(); refrescar(); };
 document.addEventListener("input", (e) => { const t = e.target, d = t.dataset;
   if (d.li) { lista[+d.li][d.k] = t.value; refrescar(); } else if (d.op) op[d.op] = t.value; else if (d.nr) nuevoRet[d.nr] = t.value; else if (t.id === "pegar") pegar = t.value; else if (t.id === "qM") { qM = t.value; verM = 40; clearTimeout(t._t); t._t = setTimeout(pintarM, 200); } });
-document.addEventListener("toggle", (e) => { const s = e.target; if (s.id === "secFormas" && s.open && plan) { const b = s.querySelector(".body"); if (!b.innerHTML) b.innerHTML = vFormas(); } }, true);
 document.addEventListener("change", (e) => { const t = e.target;
   if (t.id === "obraSel") { obraId = t.value; try { localStorage.setItem("dlv-obra", obraId); } catch (_) {} vista = "pedido"; fuente = "planilla"; cargar(); }
   else if (t.id === "pend") { pend = t.checked; pintarM(); } else if (t.dataset.mk) { if (t.checked) selM.add(t.dataset.mk); else selM.delete(t.dataset.mk); pintarM(); } else if (t.id === "usarRet") op.usarRet = t.checked; });

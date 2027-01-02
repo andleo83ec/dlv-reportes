@@ -397,7 +397,7 @@ Alertas: viaje repetido (misma placa en menos de 20 min), placa no registrada, m
 3. Guarda el plan y, cuando el taller termine, toca **Registrar como cortado**: descuenta los retazos usados y guarda los nuevos.
 4. El motor es propio (`public/cortes-motor.js`); pruebas: `node --test pruebas/cortes-motor.test.mjs`.
 5. **Por marcas** permite elegir marcas sueltas (con los mismos filtros de elementos, niveles y diámetros) en vez de toda la planilla.
-6. El plan, el PDF y el Excel incluyen el **doblado por marca**. Los croquis se cargan en Control de armado → Importar base → **Leer de las láminas** (`public/formas.js` los saca del
+6. Debajo de cada varilla cortada, en pantalla y en el PDF, van los **doblados** de las piezas que salen de ella; el Excel los trae en la hoja Doblado. Los croquis se cargan en Control de armado → Importar base → **Leer de las láminas** (`public/formas.js` los saca del
    texto de las láminas de Planos por elemento y los comprueba contra la longitud de corte). Línea entrecortada = por confirmar: barras con quiebre o de largo distinto al del croquis.
 
 ## Lookahead (`/lookahead`)

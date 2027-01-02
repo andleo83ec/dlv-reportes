@@ -29,6 +29,6 @@
 .co-mk .fo-c{width:150px;flex:none}
 .fo-c polyline{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .fo-c text{font-size:11px;fill:currentColor}
-.co-fo{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.co-fo{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
 .co-fo>div{border:1px solid var(--line);border-radius:var(--rs);padding:8px 10px;min-width:0}
 .co-fo .fo-c{width:100%;max-width:230px;display:block;margin:0 auto}
