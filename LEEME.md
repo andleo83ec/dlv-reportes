@@ -57,6 +57,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/armado_formas.sql` | Croquis de doblado por marca (Control de armado y Cortes de hierro) | Después de `armado.sql` |
 | `supabase/planos.sql` | Planos por elemento (páginas de láminas en R2 vinculadas a los elementos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 | `supabase/hormigon.sql` | Control de hormigón (metrado por componente, fundidas y ensayos) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/hormigon_borrado.sql` | Control de hormigón: borrar y editar solo el administrador, con motivo y respaldo | Después de `hormigon.sql` |
 | `supabase/cde.sql` | CDE por obra y candado para usuarios externos | Se pega en Supabase → SQL Editor, **al final de todos**; se repite cada vez que se agreguen tablas |
 | `supabase/avance_bim.sql` | Tablas del visor 3D (modelos y avance por elemento) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
 
@@ -267,6 +268,11 @@ La regla está en la base de datos (función `armado_borrar`), no solo en la pan
 En **Control de armado → Marcas** se ve el avance de cada marca (piezas teóricas y colocadas en toda la obra). **Registrar** abre la marca con todas sus ubicaciones
 (elemento, nivel y tramo): se marcan las colocadas —o «Marcar pendientes»—, se corrige el número de piezas si hace falta y se registran todas juntas con fecha,
 responsable, observación y fotos. Cada ubicación queda con su propio registro, igual que si se hubiera registrado desde la ficha del elemento.
+
+## Control de hormigón: borrar fundidas
+
+Igual que en armado: solo el administrador edita o borra (**Fundidas y ensayos → Borrar**, con motivo). Lo borrado queda en `hormigon_borrados` y se ve en **Fundidas → Registros borrados**.
+Quien registró la fundida puede completar los resultados de probetas que falten; cambiar uno ya guardado es solo del administrador.
 
 ## Control de hormigón (`/hormigon`)
 

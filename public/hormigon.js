@@ -28,6 +28,7 @@ let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let items = [], regs = {}, cargado = false, sinTabla = false;
 let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", q: "" };
 let form = null, ens = null, abiertos = {}, histAb = {}, imp = null, ocupado = false;
+let borr = null, borrados = null;   // borrado en curso { id, motivo } y bitácora (solo administrador)
 let conj = null;   // fundida conjunta: { sel: Set(item_id), fund: "", q: "" }
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
@@ -46,7 +47,7 @@ async function fetchAll(build) {
 }
 const nat = (a, b) => String(a).localeCompare(String(b), "es", { numeric: true });
 async function cargarObra() {
-  items = []; regs = {}; cargado = false; sinTabla = false; form = null; ens = null; elSel = vista === "ficha" ? elSel : "";
+  items = []; regs = {}; cargado = false; sinTabla = false; form = null; ens = null; borr = null; borrados = null; elSel = vista === "ficha" ? elSel : "";
   render();
   if (!obraId) { cargado = true; return render(); }
   try {
@@ -165,7 +166,7 @@ function render() {
       <button type="button" role="tab" data-vista="fundidas" aria-selected="${vista === "fundidas"}">Fundidas</button>
       <button type="button" role="tab" data-vista="ensayos" aria-selected="${vista === "ensayos"}">Ensayos${pe ? " (" + pe + ")" : ""}</button>
       ${esAdmin() ? `<button type="button" role="tab" data-vista="importar" aria-selected="${vista === "importar"}">Importar base</button>` : ""}</div>`;
-    m.innerHTML = tabs + (vista === "importar" && esAdmin() ? vistaImportar() : !items.length ? vacio() : vista === "fundidas" ? vistaFundidas() : vista === "ensayos" ? vistaEnsayos() : vistaLista());
+    m.innerHTML = tabs + (vista === "importar" && esAdmin() ? vistaImportar() : !items.length ? vacio() : vista === "fundidas" ? vistaFundidas() + borradosHTML() : vista === "ensayos" ? vistaEnsayos() : vistaLista());
   }
   pintarFotos();
 }
@@ -229,17 +230,40 @@ function filaItem(it) {
     ${histAb[it.id] ? `<div class="ar-hist">${hs.map((h) => `<div><b>${fmtF(h.fecha)}</b> ${m3(h.volumen)} m³${h.proveedor ? " · " + esc(h.proveedor) : ""}${h.guias ? " · guías " + esc(h.guias) : ""}${h.asentamiento != null ? " · asent. " + nf(h.asentamiento) + " cm" : ""}${h.probetas ? " · probetas " + esc(h.probetas) : ""}
         · 7 d: <b>${h.fc7 != null ? nf(h.fc7) : "—"}</b> · 28 d: <b>${h.fc28 != null ? nf(h.fc28) : "—"}</b>${h.observacion ? " · " + esc(h.observacion) : ""}
         ${lote(h).length > 1 ? ` · <i>fundida conjunta de ${lote(h).length} componentes (${m3(lote(h).reduce((a, x) => a + num(x.volumen), 0))} m³)</i>` : ""}
-        ${(esAdmin() || h.creado_por === user.id) ? `<div class="ar-acc"><button class="btn sm ghost" type="button" data-ens="${h.id}">Resultados de probetas</button><button class="btn sm ghost" type="button" data-edit="${h.id}">Editar</button>
-          <button class="btn sm ghost rojo" type="button" data-delreg="${h.id}">${lote(h).length > 1 ? "Borrar fundida (" + lote(h).length + ")" : "Borrar"}</button></div>` : ""}
+        ${puedeEnsayar(h) ? `<div class="ar-acc"><button class="btn sm ghost" type="button" data-ens="${h.id}">Resultados de probetas</button>${esAdmin() ? `<button class="btn sm ghost" type="button" data-edit="${h.id}">Editar</button>
+          ${borr && borr.id === h.id ? "" : `<button class="btn sm ghost rojo" type="button" data-delreg="${h.id}">${lote(h).length > 1 ? "Borrar fundida (" + lote(h).length + ")" : "Borrar"}</button>`}` : ""}</div>` : ""}
+        ${borr && borr.id === h.id ? borrarHTML(h) : ""}
         ${ens && ens.id === h.id ? edHTML() : ""}</div>`).join("")}</div>` : ""}
     ${f}</div>`;
+}
+// Editar y borrar: solo administrador. Quien registró la fundida puede completar los resultados que falten.
+const puedeEnsayar = (h) => esAdmin() || (h.creado_por === user.id && (h.fc7 == null || h.fc28 == null));
+function borrarHTML(h) {
+  const n = lote(h).length;
+  return `<div class="ar-form ar-borrar"><label class="fld"><span>Motivo del borrado (obligatorio)</span><input type="text" data-bmot="1" maxlength="300" value="${esc(borr.motivo)}" placeholder="Ej.: avance de prueba"></label>
+    ${n > 1 ? `<span class="ar-sub">Se borra la fundida completa (${n} componentes). Para sacar solo uno, usa Editar → Quitar este componente.</span>` : ""}
+    <div class="ar-acc"><button class="btn sm ghost" type="button" data-bcancel="1">Cancelar</button><span class="sp"></span><button class="btn sm ghost rojo" type="button" data-bok="1"${ocupado ? " disabled" : ""}>${n > 1 ? "Borrar fundida (" + n + ")" : "Borrar registro"}</button></div></div>`;
+}
+function borradosHTML() {
+  if (!esAdmin()) return "";
+  if (!borrados) { cargarBorrados(); return ""; }
+  if (!borrados.length) return "";
+  return `<section class="obracard"><h3 class="h3n">Registros borrados</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Elemento</th><th>Nivel</th><th>Componente</th><th>m³</th><th>Fecha fundida</th><th>Borrado</th><th>Por</th><th>Motivo</th></tr></thead><tbody>
+    ${borrados.map((b) => `<tr><td>${esc(b.elemento)}</td><td>${esc(b.nivel)}</td><td>${esc(b.componente)}</td><td>${m3(b.registro.volumen)}</td><td>${fmtF(b.registro.fecha)}</td><td>${fmtF(ymd(new Date(b.borrado)))}</td><td>${esc(b.borrado_nom)}</td><td>${esc(b.motivo)}</td></tr>`).join("")}
+    </tbody></table></div><span class="code">Solo lo ve el administrador. Se muestran los últimos 100.</span></section>`;
+}
+async function cargarBorrados() {
+  const o = obraId; borrados = [];
+  const { data } = await sb.from("hormigon_borrados").select("*").eq("obra_id", o).order("borrado", { ascending: false }).limit(100);
+  if (o !== obraId || !data) return;
+  borrados = data; if (data.length && vista === "fundidas") render();
 }
 function edHTML() {
   const rs = ens.ids.map((id) => todosRegs().find((r) => r.id === id)).filter(Boolean), fcs = uniq(rs.map((r) => String(itemDe(r).fc)));
   const fc = Math.min(...fcs.map(Number)), n = rs.length;
   const nota = n > 1 ? `<span class="ar-sub"><b>Se aplica a toda la fundida conjunta: ${n} componentes.</b>${ens.modo === "edit" ? " Si cambias el volumen total, se reparte en la misma proporción que tenía." : ""}${fcs.length > 1 ? " Incluye f'c " + fcs.join(" y ") + "." : ""}</span>` : "";
-  const ensayos = `<label class="fld"><span>f'c a 7 días (kg/cm²) · mínimo ${Math.round(MIN7 * fc)}</span><input type="number" inputmode="decimal" step="1" data-ef="fc7" value="${esc(ens.fc7)}"></label>
-    <label class="fld"><span>f'c a 28 días (kg/cm²) · requerido ${fc}</span><input type="number" inputmode="decimal" step="1" data-ef="fc28" value="${esc(ens.fc28)}"></label>`;
+  const ensayos = `<label class="fld"><span>f'c a 7 días (kg/cm²) · mínimo ${Math.round(MIN7 * fc)}</span><input type="number" inputmode="decimal" step="1" data-ef="fc7" value="${esc(ens.fc7)}"${!esAdmin() && rs.some((x) => x.fc7 != null) ? " readonly" : ""}></label>
+    <label class="fld"><span>f'c a 28 días (kg/cm²) · requerido ${fc}</span><input type="number" inputmode="decimal" step="1" data-ef="fc28" value="${esc(ens.fc28)}"${!esAdmin() && rs.some((x) => x.fc28 != null) ? " readonly" : ""}></label>`;
   if (ens.modo === "ens") return `<div class="ar-form">${nota}<span class="ar-sub">Promedio de las probetas${ens.probetas ? " " + esc(ens.probetas) : ""}.</span><div class="grid2">${ensayos}</div>
     <div class="ar-acc"><span class="sp"></span><button class="btn sm ghost" type="button" data-enscancel="1">Cancelar</button><button class="btn sm primary" type="button" data-ensguardar="1">Guardar resultados</button></div></div>`;
   return `<div class="ar-form">${nota}<div class="grid2">
@@ -443,7 +467,7 @@ function abrirEd(id, modo) {
   const rs = lote(r), v = (x) => (x == null ? "" : x);
   ens = { id, modo, ids: rs.map((x) => x.id), fecha: String(r.fecha).slice(0, 10), volumen: +rs.reduce((a, x) => a + num(x.volumen), 0).toFixed(3), guias: v(r.guias), proveedor: v(r.proveedor),
     asentamiento: v(r.asentamiento), probetas: v(r.probetas), responsable: v(r.responsable), observacion: obsUser(r.observacion), marca: obsMarca(r.observacion), fc7: v(r.fc7), fc28: v(r.fc28) };
-  form = null; histAb[r.item_id] = true; render();
+  form = null; borr = null; histAb[r.item_id] = true; render();
 }
 const nOpt = (x) => (x !== "" && x != null ? num(x) : null), sOpt = (x) => (x != null && String(x).trim() !== "" ? String(x).trim() : null);
 function reemplazar(data) { const m = Object.fromEntries((data || []).map((d) => [d.id, d])); for (const k in regs) regs[k] = regs[k].map((r) => m[r.id] || r); }
@@ -460,7 +484,10 @@ async function guardarEnsayos() {
   }
   ocupado = true; render();
   try {
-    if (vols) {
+    if (ens.modo === "ens") {
+      const { data, error } = await sb.rpc("hormigon_ensayos", { p_ids: rs.map((x) => x.id), p_fc7: comun.fc7, p_fc28: comun.fc28 });
+      if (error) throw error; reemplazar(data);
+    } else if (vols) {
       for (let k = 0; k < rs.length; k += 10) {
         const res = await Promise.all(rs.slice(k, k + 10).map((x, j) => sb.from("hormigon_registros").update({ ...comun, volumen: vols[k + j] }).eq("id", x.id).select().single()));
         for (const r of res) { if (r.error) throw r.error; reemplazar([r.data]); }
@@ -473,13 +500,19 @@ async function guardarEnsayos() {
   } catch (e) { toast("No se pudo guardar: " + (e.message || e)); }
   ocupado = false; render();
 }
-async function borrarRegistro(id) {
-  const r = todosRegs().find((x) => x.id === id); if (!r) return;
+async function borrarRegistro() {
+  if (ocupado || !borr) return;
+  const r = todosRegs().find((x) => x.id === borr.id), motivo = borr.motivo.trim();
+  if (!r) { borr = null; return render(); }
+  if (motivo.length < 5) { toast("Escribe el motivo del borrado (mínimo 5 letras)."); const i = $("[data-bmot]"); if (i) i.focus(); return; }
   const ids = lote(r).map((x) => x.id);
-  const { error } = await sb.from("hormigon_registros").delete().in("id", ids);
-  if (error) return toast("No se pudo borrar: " + error.message);
-  for (const k in regs) regs[k] = regs[k].filter((x) => !ids.includes(x.id));
-  ens = null; toast(ids.length > 1 ? "Fundida borrada (" + ids.length + " componentes)." : "Registro borrado."); render();
+  ocupado = true; render();
+  const { data, error } = await sb.rpc("hormigon_borrar", { p_ids: ids, p_motivo: motivo });
+  ocupado = false;
+  if (error) { toast("No se pudo borrar: " + error.message); return render(); }
+  if (data !== ids.length) { toast("Se borraron " + data + " de " + ids.length + " registros."); return cargarObra(); }
+  for (const k in regs) { regs[k] = regs[k].filter((x) => !ids.includes(x.id)); if (!regs[k].length) histAb[k] = false; }
+  ens = null; borr = null; borrados = null; toast(ids.length > 1 ? "Fundida borrada (" + ids.length + " componentes)." : "Registro borrado."); render();
 }
 async function quitarDelLote(id) {
   // Quita un componente de una fundida conjunta; su volumen se reparte entre los demás para conservar el total de las guías
@@ -488,7 +521,7 @@ async function quitarDelLote(id) {
   if (!resto.length) return;
   ocupado = true; render();
   try {
-    const del = await sb.from("hormigon_registros").delete().eq("id", id); if (del.error) throw del.error;
+    const del = await sb.rpc("hormigon_borrar", { p_ids: [id], p_motivo: "Quitado de la fundida conjunta; su volumen se repartió entre los demás" }); if (del.error) throw del.error; borrados = null;
     for (const k in regs) regs[k] = regs[k].filter((x) => x.id !== id);
     let acum = 0;
     for (let k = 0; k < resto.length; k++) {
@@ -599,6 +632,7 @@ async function pdf() {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.ff && form) { form[t.dataset.ff] = t.value; return; }
+  if (t.dataset.bmot && borr) { borr.motivo = t.value; return; }
   if (t.dataset.ef && ens) { ens[t.dataset.ef] = t.value; return; }
   if (t.dataset.cjf === "q" && conj) { conj.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-cjf="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
   if (t.dataset.f === "q") { filtro.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-f="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }
@@ -635,7 +669,9 @@ document.addEventListener("click", (e) => {
   if (b.dataset.quitar) { if (b.dataset.conf) quitarDelLote(b.dataset.quitar); else { b.dataset.conf = "1"; b.textContent = "¿Quitar este componente?"; } return; }
   if (b.dataset.enscancel) { ens = null; render(); return; }
   if (b.dataset.ensguardar) { guardarEnsayos(); return; }
-  if (b.dataset.delreg) { if (b.dataset.conf) borrarRegistro(b.dataset.delreg); else { b.dataset.conf = "1"; b.textContent = lote(todosRegs().find((x) => x.id === b.dataset.delreg) || {}).length > 1 ? "¿Borrar toda la fundida?" : "¿Borrar?"; } return; }
+  if (b.dataset.delreg) { borr = { id: b.dataset.delreg, motivo: "" }; ens = null; render(); const i = $("[data-bmot]"); if (i) i.focus(); return; }
+  if (b.dataset.bcancel) { borr = null; render(); return; }
+  if (b.dataset.bok) { borrarRegistro(); return; }
   if (b.dataset.importar) { importar(); return; }
   if (b.id === "btnExcel") { try { exportarExcel(); } catch (err) { toast("No se pudo generar el Excel."); } return; }
   if (b.id === "btnPDF") { b.disabled = true; pdf().catch(() => toast("No se pudo generar el PDF.")).finally(() => (b.disabled = false)); }
