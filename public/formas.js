@@ -104,7 +104,10 @@ function asignar(items, filas) {
 
 /* ---------- textos ---------- */
 const NOMBRE = { recta: "Recta", L: "L", C: "C", bayoneta: "Bayoneta", escalonada: "Escalonada", doblada: "Doblada", estribo: "Estribo", vincha: "Vincha" };
-function nota(c) { if (!c) return "Sin croquis en las láminas"; if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
+// Bayoneta y escalonada se cortan en taller y el quiebre se dobla en obra (decisión de DLV): no quedan por confirmar
+const enObra = (c) => !!c && ["bayoneta", "escalonada", "doblada"].includes(c.t);
+const pendiente = (c) => !c || (!c.ok && !enObra(c));
+function nota(c) { if (!c) return "Sin croquis en las láminas"; if (enObra(c)) return "Quiebre: doblar en obra" + (c.var && c.lam ? " (ver lámina pág. " + c.lam + ")" : ""); if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
 // En las piezas por confirmar de largo variable no se escribe la medida del tramo mayor: la de la lámina es de otra pieza
 function tramos(c) { const may = Math.max(...c.tr); return c.tr.map((v) => c.var && v === may ? "?" : String(v)); }
 function medidas(c) {
@@ -134,14 +137,14 @@ function trazos(c, w, h, fs) {
 }
 function svg(c, w = 170, h = 58) {
   const { P, T } = trazos(c, w, h, 11); if (!P.length) return "";
-  return `<svg class="fo-c" viewBox="0 0 ${w} ${h}" role="img" aria-label="${NOMBRE[c.t]} ${medidas(c)}">${P.map((p) => `<polyline points="${p.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" ")}"${c.ok ? "" : ' stroke-dasharray="5 3"'}/>`).join("")}${T.map((t) => `<text x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" text-anchor="${t.a}">${t.s}</text>`).join("")}</svg>`;
+  return `<svg class="fo-c" viewBox="0 0 ${w} ${h}" role="img" aria-label="${NOMBRE[c.t]} ${medidas(c)}">${P.map((p) => `<polyline points="${p.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" ")}"${pendiente(c) ? ' stroke-dasharray="5 3"' : ""}/>`).join("")}${T.map((t) => `<text x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" text-anchor="${t.a}">${t.s}</text>`).join("")}</svg>`;
 }
 function pdf(doc, c, x, y, w, h) {
-  const { P, T } = trazos(c, w, h, 2.7); doc.setDrawColor(45, 45, 45); doc.setLineWidth(0.5); doc.setLineDashPattern(c && !c.ok ? [1.4, 0.9] : [], 0);
+  const { P, T } = trazos(c, w, h, 2.7); doc.setDrawColor(45, 45, 45); doc.setLineWidth(0.5); doc.setLineDashPattern(c && pendiente(c) ? [1.4, 0.9] : [], 0);
   for (const p of P) for (let i = 1; i < p.length; i++) doc.line(x + p[i - 1][0], y + p[i - 1][1], x + p[i][0], y + p[i][1]);
   doc.setLineDashPattern([], 0); doc.setFont("helvetica", "normal"); doc.setFontSize(7.4); doc.setTextColor(45, 45, 45);
   for (const t of T) doc.text(t.s, x + t.x, y + t.y, { align: { middle: "center", start: "left", end: "right" }[t.a] });
 }
-const api = { leer, asignar, nota, medidas, svg, pdf, NOMBRE };
+const api = { leer, asignar, nota, pendiente, medidas, svg, pdf, NOMBRE };
 if (typeof module !== "undefined" && module.exports) module.exports = api; else raiz.Formas = api;
 })(typeof window !== "undefined" ? window : globalThis);

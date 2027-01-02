@@ -7,3 +7,4 @@ test("ajusta el tramo al largo real", () => assert.deepEqual([c("Mc.8", 12, 3.72
 test("barra con quiebre queda por confirmar y sin la medida del tramo mayor", () => { const x = c("Mc.9", 20, 9); assert.equal(x.ok, false); assert.equal(F.medidas(x), "20 + 30 + ?"); });
 test("estribo", () => assert.deepEqual([c("E8", 10, 1.62).a, c("E8", 10, 1.62).b], [42, 32]));
 test("largo fuera de rango: sin croquis", () => assert.equal(c("Mc.8", 12, 6), undefined));
+test("bayoneta y escalonada se doblan en obra", () => { const x = { t: "bayoneta", i: 18, tr: [566], d: 18, ok: false }; assert.equal(F.pendiente(x), false); assert.equal(F.nota(x), "Quiebre: doblar en obra"); });

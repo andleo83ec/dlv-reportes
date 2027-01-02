@@ -352,7 +352,7 @@ async function leerFormas() {
     if (!filas.length) { toast("No se encontraron croquis en las láminas de esta obra."); return; }
     const { data, error } = await sb.rpc("armado_guardar_croquis", { p_obra: obraId, p_filas: filas }); if (error) throw error;
     const m = new Map(filas.map((f) => [f.id, f.croquis])); for (const i of items) if (m.has(i.id)) i.croquis = m.get(i.id);
-    toast(data + " filas con croquis; " + filas.filter((f) => !f.croquis.ok).length + " por confirmar.");
+    toast(data + " filas con croquis; " + filas.filter((f) => Formas.pendiente(f.croquis)).length + " por confirmar.");
   } catch (e) { toast("No se pudieron leer los croquis: " + (e.message || e)); }
   finally { ocupado = false; render(); }
 }
