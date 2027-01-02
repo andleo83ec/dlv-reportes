@@ -50,6 +50,7 @@ Plataforma web interna de DLV Construcciones: portal de inicio con el menú de p
 | `supabase/integraciones.sql` | Facturas por correo y pedidos por WhatsApp | Se pega una vez en Supabase → SQL Editor, después de `compras.sql` |
 | `supabase/avisos.sql` | Avisos en el celular (notificaciones) | Se pega una vez en Supabase → SQL Editor, después de `oficios.sql` |
 | `supabase/armado.sql` | Control de armado (base teórica por marca y registros de obra) | Se pega una vez en Supabase → SQL Editor, después de `schema.sql` |
+| `supabase/armado_borrado.sql` | Control de armado: borrado solo del administrador, con motivo y respaldo | Después de `armado.sql` |
 | `supabase/comparar.sql` | Agrega «Comparar planos» al menú (no crea tablas) | Después de `portal.sql` |
 | `supabase/lookahead.sql` | Lookahead (actividades, restricciones y compromisos) | Después de `portal.sql` y `cde.sql` |
 | `supabase/cortes.sql` | Cortes de hierro (planes guardados y retazos) | Después de `armado.sql` y `cde.sql` |
@@ -249,6 +250,12 @@ La plataforma se instala como app: en el iPhone, Safari → **Compartir → Agre
    **Registrar nivel completo** marca de una vez todas las marcas pendientes del nivel con las piezas teóricas.
 4. La comparación es automática: completo, incompleto, exceso, traslape corto (menor al del cuadro) y longitud distinta (más de 2 %).
    **Resumen** muestra el avance por tipo y la matriz elemento × nivel en kg. **Excel** exporta la comparación y **Informe PDF** arma el informe con el panel fotográfico y firmas.
+
+## Control de armado: borrar registros
+
+Solo el administrador puede borrar (o modificar) un registro guardado: ficha del elemento → **Historial** → **Borrar**, con motivo obligatorio. Si se guardó junto con otros
+(nivel completo o registro por marca) se pueden borrar todos a la vez. Lo borrado queda en `armado_borrados` y se ve en **Resumen → Registros borrados**.
+La regla está en la base de datos (función `armado_borrar`), no solo en la pantalla.
 
 ## Control de armado: registro por marca
 

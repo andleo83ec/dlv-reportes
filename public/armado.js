@@ -25,6 +25,7 @@ let sb = null, user = null, perfil = null, obras = [], obraId = "";
 let items = [], regs = {}, cargado = false, sinTabla = false;
 let vista = "lista", elSel = "", filtro = { grupo: "", tipo: "", q: "" };
 let form = null, abiertos = {}, histAb = {}, confNivel = "", imp = null, ocupado = false;
+let borr = null, borrados = null;   // borrado en curso { id, motivo } y bitácora de borrados (solo administrador)
 let mk = null;   // registro por marca: { key, sel: {item_id: piezas}, q }
 const esAdmin = () => perfil && perfil.rol === "admin";
 const obra = () => obras.find((o) => o.id === obraId) || {};
@@ -42,7 +43,7 @@ async function fetchAll(build) {
   return out;
 }
 async function cargarObra() {
-  items = []; regs = {}; cargado = false; sinTabla = false; form = null; elSel = vista === "ficha" ? elSel : "";
+  borr = null; borrados = null; items = []; regs = {}; cargado = false; sinTabla = false; form = null; elSel = vista === "ficha" ? elSel : "";
   render();
   if (!obraId) { cargado = true; return render(); }
   try {
@@ -194,9 +195,32 @@ function filaItem(it) {
     ${e.alertas.length ? `<span class="ar-al">${e.alertas.map(esc).join(" · ")}</span>` : ""}
     ${r && r.fotos && r.fotos.length ? `<div class="ar-fotos">${r.fotos.map((p) => `<img data-key="${esc(p.key)}" alt="Foto ${esc(it.marca)}">`).join("")}</div>` : ""}
     <div class="ar-acc">${f ? "" : `<button class="btn sm primary" type="button" data-reg="${it.id}">Registrar</button>`}
-      ${hs.length > 1 ? `<button class="btn sm ghost" type="button" data-hist="${it.id}">${histAb[it.id] ? "Ocultar" : "Historial (" + hs.length + ")"}</button>` : ""}</div>
-    ${histAb[it.id] ? `<div class="ar-hist">${hs.map((h) => `<div><b>${fmtF(h.fecha)}</b> ${nf(h.piezas)} pzas${h.longitud != null ? " · L " + nf(h.longitud) : ""}${h.traslape != null ? " · trasl. " + nf(h.traslape) : ""}${h.responsable ? " · " + esc(h.responsable) : ""}${h.observacion ? " · " + esc(h.observacion) : ""}${(esAdmin() || h.creado_por === user.id) ? ` <button class="x" type="button" data-delreg="${h.id}" aria-label="Borrar registro">×</button>` : ""}</div>`).join("")}</div>` : ""}
+      ${hs.length > 1 || (hs.length && esAdmin()) ? `<button class="btn sm ghost" type="button" data-hist="${it.id}">${histAb[it.id] ? "Ocultar" : "Historial (" + hs.length + ")"}</button>` : ""}</div>
+    ${histAb[it.id] ? `<div class="ar-hist">${hs.map((h) => `<div><b>${fmtF(h.fecha)}</b> ${nf(h.piezas)} pzas${h.longitud != null ? " · L " + nf(h.longitud) : ""}${h.traslape != null ? " · trasl. " + nf(h.traslape) : ""}${h.responsable ? " · " + esc(h.responsable) : ""}${h.observacion ? " · " + esc(h.observacion) : ""}${esAdmin() && !(borr && borr.id === h.id) ? ` <button class="btn sm ghost rojo" type="button" data-delreg="${h.id}">Borrar</button>` : ""}${borr && borr.id === h.id ? borrarHTML(h) : ""}</div>`).join("")}</div>` : ""}
     ${f}</div>`;
+}
+// Registros guardados en la misma operación (nivel completo o registro por marca): comparten la hora de creación y el autor
+const loteDe = (h) => Object.values(regs).flat().filter((x) => x.creado === h.creado && x.creado_por === h.creado_por);
+function borrarHTML(h) {
+  const n = loteDe(h).length;
+  return `<div class="ar-form ar-borrar"><label class="fld"><span>Motivo del borrado (obligatorio)</span><input type="text" data-bmot="1" maxlength="300" value="${esc(borr.motivo)}" placeholder="Ej.: avance de prueba"></label>
+    <div class="ar-acc"><button class="btn sm ghost" type="button" data-bcancel="1">Cancelar</button><span class="sp"></span>
+      ${n > 1 ? `<button class="btn sm ghost rojo" type="button" data-bok="lote"${ocupado ? " disabled" : ""}>Borrar los ${n} guardados juntos</button>` : ""}
+      <button class="btn sm ghost rojo" type="button" data-bok="uno"${ocupado ? " disabled" : ""}>Borrar ${n > 1 ? "solo este" : "registro"}</button></div></div>`;
+}
+function borradosHTML() {
+  if (!esAdmin()) return "";
+  if (!borrados) { cargarBorrados(); return ""; }
+  if (!borrados.length) return "";
+  return `<section class="obracard"><h3 class="h3n">Registros borrados</h3><div class="tblw"><table class="cmp ar-tb"><thead><tr><th>Elemento</th><th>Nivel</th><th>Marca</th><th>Pzas</th><th>Fecha avance</th><th>Borrado</th><th>Por</th><th>Motivo</th></tr></thead><tbody>
+    ${borrados.map((b) => `<tr><td>${esc(b.elemento)}</td><td>${esc(b.nivel)}</td><td>${esc(b.marca)}</td><td>${nf(b.registro.piezas)}</td><td>${fmtF(b.registro.fecha)}</td><td>${fmtF(ymd(new Date(b.borrado)))}</td><td>${esc(b.borrado_nom)}</td><td>${esc(b.motivo)}</td></tr>`).join("")}
+    </tbody></table></div><span class="code">Solo lo ve el administrador. Se muestran los últimos 100.</span></section>`;
+}
+async function cargarBorrados() {
+  const o = obraId; borrados = [];
+  const { data } = await sb.from("armado_borrados").select("*").eq("obra_id", o).order("borrado", { ascending: false }).limit(100);
+  if (o !== obraId || !data) return;
+  borrados = data; if (data.length && vista === "resumen") render();
 }
 function formHTML(it) {
   const larga = /long/i.test(it.pieza || "") || it.traslape != null;
@@ -224,7 +248,7 @@ function vistaResumen() {
     </tbody></table></div></section>
     <section class="obracard"><h3 class="h3n">Avance por elemento y nivel (kg)</h3><div class="tblw"><table class="cmp ar-tb ar-mx"><thead><tr><th>Elemento</th>${niv.map((n) => `<th>${esc(n)}</th>`).join("")}<th>Total</th></tr></thead><tbody>
       ${filas.map(([el, its]) => `<tr><td><button class="lnk" type="button" data-el="${esc(el)}">${esc(el)}</button></td>${niv.map((n) => { const x = its.filter((i) => i.nivel === n); if (!x.length) return `<td class="na">—</td>`; const s = resumen(x); return `<td style="--p:${Math.min(100, s.p).toFixed(0)}%" class="mx${s.al ? " al" : ""}">${pct(s.p)}</td>`; }).join("")}<td><b>${pct(resumen(its).p)}</b></td></tr>`).join("")}
-    </tbody></table></div><span class="code">% = kg colocado / kg teórico (con la longitud medida cuando existe). Toca un elemento para abrir su ficha.</span></section>`;
+    </tbody></table></div><span class="code">% = kg colocado / kg teórico (con la longitud medida cuando existe). Toca un elemento para abrir su ficha.</span></section>` + borradosHTML();
 }
 
 /* ---------- registro por marca ---------- */
@@ -389,11 +413,20 @@ async function nivelCompleto(key) {
   for (const r of data || []) (regs[r.item_id] = regs[r.item_id] || []).unshift(r);
   toast(rows.length + " marcas registradas como completas."); render();
 }
-async function borrarRegistro(id) {
-  const { error } = await sb.from("armado_registros").delete().eq("id", id);
-  if (error) return toast("No se pudo borrar: " + error.message);
-  for (const k in regs) regs[k] = regs[k].filter((r) => r.id !== id);
-  toast("Registro borrado."); render();
+async function borrarRegistro(modo) {
+  if (ocupado || !borr) return;
+  const h = Object.values(regs).flat().find((x) => x.id === borr.id), motivo = borr.motivo.trim();
+  if (!h) { borr = null; return render(); }
+  if (motivo.length < 5) { toast("Escribe el motivo del borrado (mínimo 5 letras)."); const i = $("[data-bmot]"); if (i) i.focus(); return; }
+  const ids = (modo === "lote" ? loteDe(h) : [h]).map((x) => x.id);
+  ocupado = true; render();
+  const { data, error } = await sb.rpc("armado_borrar", { p_ids: ids, p_motivo: motivo });
+  ocupado = false;
+  if (error) { toast("No se pudo borrar: " + error.message); return render(); }
+  if (data !== ids.length) { toast("Se borraron " + data + " de " + ids.length + " registros."); return cargarObra(); }
+  for (const k in regs) { regs[k] = regs[k].filter((r) => !ids.includes(r.id)); if (!regs[k].length) histAb[k] = false; }
+  borr = null; borrados = null;
+  toast(ids.length > 1 ? ids.length + " registros borrados." : "Registro borrado."); render();
 }
 
 /* ---------- Excel ---------- */
@@ -490,6 +523,7 @@ async function pdf() {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.ff && form) { form[t.dataset.ff] = t.value; return; }
+  if (t.dataset.bmot && borr) { borr.motivo = t.value; return; }
   if (t.dataset.mkp && mk) { mk.sel[t.dataset.mkp] = t.value; return; }
   if (t.dataset.mkq && mk) { mk.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector("[data-mkq]"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); return; }
   if (t.dataset.f === "q") { filtro.q = t.value; clearTimeout(t._t); t._t = setTimeout(() => { const pos = t.selectionStart; render(); const n = document.querySelector('[data-f="q"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }
@@ -519,7 +553,9 @@ document.addEventListener("click", (e) => {
   if (b.dataset.guardar) { guardarForm(); return; }
   if (b.dataset.delfoto != null && b.dataset.delfoto !== undefined && form) { form.fotos.splice(+b.dataset.delfoto, 1); render(); return; }
   if (b.dataset.hist) { histAb[b.dataset.hist] = !histAb[b.dataset.hist]; render(); return; }
-  if (b.dataset.delreg) { if (b.dataset.conf) borrarRegistro(b.dataset.delreg); else { b.dataset.conf = "1"; b.textContent = "¿Borrar?"; } return; }
+  if (b.dataset.delreg) { borr = { id: b.dataset.delreg, motivo: "" }; render(); const i = $("[data-bmot]"); if (i) i.focus(); return; }
+  if (b.dataset.bcancel) { borr = null; render(); return; }
+  if (b.dataset.bok) { borrarRegistro(b.dataset.bok); return; }
   if (b.dataset.nivelok) { if (confNivel === b.dataset.nivelok) nivelCompleto(b.dataset.nivelok); else { confNivel = b.dataset.nivelok; render(); } return; }
   if (b.dataset.importar) { importar(); return; }
   if (b.id === "btnExcel") { try { exportarExcel(); } catch (err) { toast("No se pudo generar el Excel."); } return; }
