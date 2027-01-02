@@ -2,6 +2,7 @@
 // (planos_paginas), las comprueba contra la longitud de corte de la planilla y las dibuja (SVG en pantalla, jsPDF en papel).
 // Croquis: { t: recta|L|C|bayoneta|escalonada|doblada|estribo|vincha, i: pata izq., tr: [tramos], d: pata der. (cm),
 //            ir, dr: retorno de la pata (C1/C2 o gancho de 180°; g180 si es gancho), tx: textos de los tramos, prom: largo promedio de la marca,
+//            largos: [{ l: largo m, n: piezas, ...croquis }] cuando la marca tiene barras de varios largos (la fila lleva el promedio), pl: quiebre en planta,
 //            fte: "tekla" si viene del modelo (no se reemplaza con las láminas), a, b, g: estribo/vincha, ok: comprobado, var: el largo no es el del croquis de la lámina, lam: página }
 (function (raiz) {
 "use strict";
@@ -104,12 +105,27 @@ function asignar(items, filas) {
   return items.filter((i) => i.diametro >= 6).map((i) => ({ id: i.id, croquis: croquis(i, m.get(i.marca + "|" + i.diametro) || []) })).filter((x) => x.croquis);
 }
 
+/* ---------- marcas con varios largos ---------- */
+// La planilla de armado lleva una fila por marca (largo promedio); para cortar se abre en sus largos reales.
+// Lo ya colocado no dice qué largo fue: se descuenta desde el más corto, así lo que falta nunca sale corto (parcial = avisar).
+function desplegar(items, puestas) {
+  const out = [];
+  for (const i of items) {
+    const ls = i.croquis && i.croquis.largos; if (!ls || !ls.length) { out.push(i); continue; }
+    let q = Math.min(puestas[i.id] || 0, suma(ls.map((x) => x.n))); const parcial = q > 0 && q < suma(ls.map((x) => x.n));
+    ls.slice().sort((a, b) => a.l - b.l).forEach(({ l, n, ...c }, k) => { const id = i.id + "#" + k, u = Math.min(q, n); q -= u; if (u) puestas[id] = u;
+      out.push({ ...i, id, longitud: l, piezas: n, parcial, croquis: { i: null, d: null, ...c, ok: true, fte: i.croquis.fte } }); });
+  }
+  return out;
+}
+const rango = (i) => { const ls = i.croquis && i.croquis.largos; return ls && ls.length ? [Math.min(...ls.map((x) => x.l)), Math.max(...ls.map((x) => x.l))] : [+i.longitud, +i.longitud]; };
+
 /* ---------- textos ---------- */
 const NOMBRE = { recta: "Recta", L: "L", C: "C", bayoneta: "Bayoneta", escalonada: "Escalonada", doblada: "Doblada", traslape: "Con traslape", I: "I", estribo: "Estribo", vincha: "Vincha" };
 // Bayoneta y escalonada se cortan en taller y el quiebre se dobla en obra (decisión de DLV): no quedan por confirmar
 const enObra = (c) => !!c && !c.prom && ["bayoneta", "escalonada", "doblada", "traslape"].includes(c.t);
 const pendiente = (c) => !c || (!c.ok && !enObra(c));
-function nota(c) { if (!c) return "Sin croquis en las láminas"; if (c.prom) return "Largo promedio: no cortar todavía"; if (enObra(c)) return "Quiebre: doblar en obra" + (c.var && c.lam ? " (ver lámina pág. " + c.lam + ")" : ""); if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
+function nota(c) { if (!c) return "Sin croquis en las láminas"; if (c.prom) return "Largo promedio: no cortar todavía"; if (enObra(c)) return (c.pl ? "Quiebre en planta" : "Quiebre") + ": doblar en obra" + (c.var && c.lam ? " (ver lámina pág. " + c.lam + ")" : ""); if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
 // En las piezas por confirmar de largo variable no se escribe la medida del tramo mayor: la de la lámina es de otra pieza
 function tramos(c) { if (c.tx) return c.tx; const may = Math.max(...c.tr); return c.tr.map((v) => c.var && v === may ? "?" : String(v)); }
 function medidas(c) {
@@ -150,6 +166,6 @@ function pdf(doc, c, x, y, w, h) {
   doc.setLineDashPattern([], 0); doc.setFont("helvetica", "normal"); doc.setFontSize(7.4); doc.setTextColor(45, 45, 45);
   for (const t of T) doc.text(t.s, x + t.x, y + t.y, { align: { middle: "center", start: "left", end: "right" }[t.a] });
 }
-const api = { leer, asignar, nota, pendiente, medidas, svg, pdf, NOMBRE };
+const api = { leer, asignar, desplegar, rango, nota, pendiente, medidas, svg, pdf, NOMBRE };
 if (typeof module !== "undefined" && module.exports) module.exports = api; else raiz.Formas = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -41,7 +41,7 @@ async function cargar() {
     const q = await sb.from("cortes_planes").select("id,nombre,varillas,kg,cortado,creado,creado_por").eq("obra_id", ob).order("creado", { ascending: false }).limit(100); if (q.error) throw q.error; pl = q.data || [];
   } catch (_) { st = true; }
   if (yo !== carga) return;                                   // ya se cambió de obra
-  items = it; puestas = pu; retazos = ret; planes = pl; sinTabla = st;
+  items = Formas.desplegar(it, pu); puestas = pu; retazos = ret; planes = pl; sinTabla = st;
   if (!items.length && fuente !== "lista") fuente = "lista";
   cargado = true; render(); if (falla) toast(falla);
 }
@@ -68,7 +68,7 @@ function pedido() {
 function formasDe() {
   if (fuente === "lista") return [];
   const m = new Map();
-  for (const i of aCortar()) { const c = Math.round(faltan(i)); if (!c) continue; const k = claveM(i) + "|" + i.longitud; let x = m.get(k); if (!x) m.set(k, x = { marca: i.marca, d: i.diametro, largo: num(i.longitud), cant: 0, croquis: i.croquis || null, els: {} }); x.cant += c; x.els[i.elemento] = (x.els[i.elemento] || 0) + c; }
+  for (const i of aCortar()) { const c = Math.round(faltan(i)); if (!c) continue; const q = i.croquis || {}, k = [claveM(i), i.longitud, q.t, q.i, q.ir, q.d, q.dr].join("|"); let x = m.get(k); if (!x) m.set(k, x = { marca: i.marca, d: i.diametro, largo: num(i.longitud), cant: 0, croquis: i.croquis || null, els: {} }); x.cant += c; x.els[i.elemento] = (x.els[i.elemento] || 0) + c; }
   return [...m.values()].sort((a, b) => a.d - b.d || a.marca.localeCompare(b.marca, "es", { numeric: true }) || b.largo - a.largo);
 }
 const marcasElegidas = (n = 12) => { const a = marcasAlcance().filter((x) => selM.has(x.k)).map((x) => x.marca); return "Marcas " + a.slice(0, n).join(", ") + (a.length > n ? " y " + (a.length - n) + " más" : ""); };
@@ -127,14 +127,18 @@ function formasPlan() {
 }
 const textoEls = (f, max = 99) => { const a = Object.entries(f.els || {}); return a.slice(0, max).map(([e, c]) => e + (a.length > 1 ? " (" + f0(c) + ")" : "")).join(", ") + (a.length > max ? " y " + (a.length - max) + " más" : ""); };
 const cmArriba = (l) => Math.ceil(Math.round(l * 1000) / 10 - 1e-9) / 100;      // mismo redondeo que el motor de cortes
+const firmaF = (c) => c ? [c.t, c.i, c.ir, c.d, c.dr].map((v) => v ?? "").join("|") : "";
+// Misma marca y mismo largo con dos formas: se dibuja la más numerosa y se avisa cuántas van de cada una
+const notaF = (f) => [Formas.nota(f.croquis), f.fs && f.fs.length > 1 ? "Dos formas con este largo, en todo el plan: " + f.fs.map((x) => f0(x.n) + " " + (x.c ? Formas.NOMBRE[x.c.t] : "sin croquis") + " (" + Formas.medidas(x.c) + ")").join("; ") : ""].filter(Boolean).join(". ");
 function buscarForma(d, marca, largo) {
-  if (!plan._f) { plan._f = new Map(); for (const f of formasPlan()) { const k = f.d + "|" + f.marca + "|" + cmArriba(f.largo).toFixed(2), a = plan._f.get(k); if (!a) plan._f.set(k, { ...f, els: { ...f.els } }); else { a.cant += f.cant; for (const e in f.els) a.els[e] = (a.els[e] || 0) + f.els[e]; } } }
+  if (!plan._f) { plan._f = new Map(); for (const f of formasPlan()) { const k = f.d + "|" + f.marca + "|" + cmArriba(f.largo).toFixed(2), a = plan._f.get(k); if (!a) plan._f.set(k, { ...f, els: { ...f.els }, fs: [{ c: f.croquis, n: f.cant }] }); else { const g = a.fs.find((x) => firmaF(x.c) === firmaF(f.croquis)); if (g) g.n += f.cant; else a.fs.push({ c: f.croquis, n: f.cant }); a.cant += f.cant; for (const e in f.els) a.els[e] = (a.els[e] || 0) + f.els[e]; } } }
   return plan._f.get(d + "|" + marca + "|" + largo.toFixed(2));
 }
 // Piezas que salen de una varilla, en el orden de los cortes, con su forma y elementos
+const avisoParcial = () => { const a = fuente === "lista" || !pend ? [] : uniq(aCortar().filter((i) => i.parcial && faltan(i)).map((i) => i.marca)); return a.length ? a.slice(0, 8).join(", ") + (a.length > 8 ? " y " + (a.length - 8) + " más" : "") + ": ya hay piezas colocadas y la marca tiene varios largos. Se descontaron las más cortas; comprueba en obra cuáles faltan." : ""; };
 const avisoProm = () => { const a = formasPlan().filter((f) => f.croquis && f.croquis.prom); return a.length ? a.length + (a.length === 1 ? " marca tiene" : " marcas tienen") + " un solo largo promedio en la planilla (las barras reales miden distinto). El peso sirve; los cortes de esas marcas no." : ""; };
 const piezasDe = (r, p) => p.cortes.flatMap((c) => c.marcas.filter((x) => x.marca).map((x) => ({ marca: x.marca, cant: x.cant, largo: c.largo, f: buscarForma(r.d, x.marca, c.largo) })));
-const vDobleces = (r, p) => { const a = piezasDe(r, p).filter((z) => z.f); return a.length ? `<div class="co-fo">${a.map((z) => `<div><div class="co-ph"><b>${esc(z.marca)}</b><span>${f0(z.cant)} de ${f2(z.largo)} m</span></div>${Formas.svg(z.f.croquis)}<small>${esc(((e) => e.slice(0, 4).join(", ") + (e.length > 4 ? " y " + (e.length - 4) + " más" : ""))(Object.keys(z.f.els || {})))}${Formas.nota(z.f.croquis) ? `<br><b${Formas.pendiente(z.f.croquis) ? ' class="rojo"' : ""}>${esc(Formas.nota(z.f.croquis))}</b>` : ""}</small></div>`).join("")}</div>` : ""; };
+const vDobleces = (r, p) => { const a = piezasDe(r, p).filter((z) => z.f); return a.length ? `<div class="co-fo">${a.map((z) => `<div><div class="co-ph"><b>${esc(z.marca)}</b><span>${f0(z.cant)} de ${f2(z.largo)} m</span></div>${Formas.svg(z.f.croquis)}<small>${esc(((e) => e.slice(0, 4).join(", ") + (e.length > 4 ? " y " + (e.length - 4) + " más" : ""))(Object.keys(z.f.els || {})))}${notaF(z.f) ? `<br><b${Formas.pendiente(z.f.croquis) ? ' class="rojo"' : ""}>${esc(notaF(z.f))}</b>` : ""}</small></div>`).join("")}</div>` : ""; };
 // Cuadre con Control de armado: la malla no se corta de varilla, se muestra aparte con los mismos filtros
 function vCuadre() {
   const en = items.filter((i) => (!sel.grupo.length || sel.grupo.includes(i.grupo)) && (!sel.nivel.length || sel.nivel.includes(i.nivel))), kgs = (a) => a.reduce((s, i) => s + faltan(i) * num(i.longitud) * (num(i.kg_m) || kgm(i.diametro)), 0);
@@ -161,7 +165,7 @@ function vPedido() {
     <label class="fld"><span>Pérdida por corte (mm)</span><input type="text" inputmode="decimal" data-op="perdida" value="${esc(op.perdida)}"></label></div>
     <span class="code">Con cizalla la pérdida es 0; con disco, unos 3 mm.</span>
     ${nr ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="usarRet"${op.usarRet ? " checked" : ""}>Usar primero los ${f0(nr)} retazos de la obra</label>` : ""}</section>
-    <div class="ar-acc"><span id="resPed">${resumenPedido()}</span><span class="sp"></span><button class="btn primary" type="button" data-calcular="1">Calcular cortes</button></div>`;
+    ${avisoParcial() ? `<div class="note">${esc(avisoParcial())}</div>` : ""}<div class="ar-acc"><span id="resPed">${resumenPedido()}</span><span class="sp"></span><button class="btn primary" type="button" data-calcular="1">Calcular cortes</button></div>`;
 }
 const marcasTxt = (c) => { const a = c.marcas.filter((x) => x.marca); return a.length ? a.map((x) => esc(x.marca) + (a.length > 1 ? " ×" + f0(x.cant) : "")).join(", ") : ""; };
 function vPlan() {
@@ -278,7 +282,7 @@ async function pdf() {
       // doblado de cada pieza que sale de esta varilla, debajo de la barra
       pz.forEach((z, q) => {
         if (q % 3 === 0 && cabe(HD)) tit("continúa");
-        const cw = (W - 26) / 3, cx = x0 + (q % 3) * cw, w = cw - 2, n = Formas.nota(z.f.croquis);
+        const cw = (W - 26) / 3, cx = x0 + (q % 3) * cw, w = cw - 2, n = z.f.fs.length > 1 ? "Dos formas en el plan: " + z.f.fs.map((x) => f0(x.n) + " " + (x.c ? Formas.NOMBRE[x.c.t] : "sin croquis")).join(", ") : Formas.nota(z.f.croquis);
         doc.setDrawColor(205, 205, 205); doc.setLineWidth(0.15); doc.rect(cx, y, w, HD - 1.5, "S");
         tx(z.marca, cx + 1.5, y + 3.6, 8.4, true); tx(f0(z.cant) + " de " + f2(z.largo) + " m", cx + w - 1.5, y + 3.6, 7.2, false, { align: "right" });
         Formas.pdf(doc, z.f.croquis, cx + 1, y + 4, w - 2, 11.5);

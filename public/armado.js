@@ -58,6 +58,7 @@ async function cargarObra() {
 }
 
 /* ---------- cálculos ---------- */
+const largoT = (it) => { const [a, b] = Formas.rango(it); return b - a > 0.005 ? nf(a) + " a " + nf(b) : nf(it.longitud); };      // marcas con barras de varios largos
 const kgTeo = (it) => num(it.piezas) * num(it.longitud) * num(it.kg_m);
 function estado(it) {
   const r = (regs[it.id] || [])[0];
@@ -201,7 +202,7 @@ function filaItem(it) {
   const e = estado(it), r = e.r, hs = regs[it.id] || [];
   const f = form && form.item === it.id ? formHTML(it) : "";
   return `<div class="ar-it ${e.est.toLowerCase()}">
-    <div class="ar-row"><b class="ar-mk">${esc(it.marca)}</b><span class="ar-d">${esc(it.pieza || "")} Ø${it.diametro} · L ${nf(it.longitud)} m${it.traslape != null ? ` · trasl. ${nf(it.traslape)}` : ""}</span>
+    <div class="ar-row"><b class="ar-mk">${esc(it.marca)}</b><span class="ar-d">${esc(it.pieza || "")} Ø${it.diametro} · L ${largoT(it)} m${it.traslape != null ? ` · trasl. ${nf(it.traslape)}` : ""}</span>
       <span class="ar-q">${r ? nf(r.piezas) + " / " : ""}${nf(it.piezas)} pzas</span>${pillEst(e.est)}</div>
     ${it.forma ? `<span class="ar-sub">${esc(it.forma)}</span>` : ""}
     ${r ? `<span class="ar-sub">Último: ${fmtF(r.fecha)}${r.responsable ? " · " + esc(r.responsable) : ""}${r.fotos && r.fotos.length ? " · " + r.fotos.length + " foto" + (r.fotos.length > 1 ? "s" : "") : ""}${r.observacion ? " · " + esc(r.observacion) : ""}</span>` : ""}
@@ -294,9 +295,9 @@ function vistaMarca() {
   const pend = vis.filter((i) => estado(i).est !== "COMPLETO");
   const filas = vis.map((it) => { const e = estado(it), on = it.id in mk.sel, comp = e.est === "COMPLETO";
     return `<div class="cj-it${on ? " on" : ""}${comp ? " ok" : ""}"><input type="checkbox" data-mks="${it.id}"${on ? " checked" : ""}${comp ? " disabled" : ""} aria-label="Marcar ${esc(it.elemento)} ${esc(it.nivel)}">
-      <span><b>${esc(it.elemento)}</b> · ${esc(nomNivel(it.nivel))}${it.tramo ? `<small class="ar-tr"> ${esc(it.tramo)}</small>` : ""}<br><small>${e.r ? nf(e.r.piezas) + " de " : ""}${nf(it.piezas)} pzas · L ${nf(it.longitud)} m</small></span>
+      <span><b>${esc(it.elemento)}</b> · ${esc(nomNivel(it.nivel))}${it.tramo ? `<small class="ar-tr"> ${esc(it.tramo)}</small>` : ""}<br><small>${e.r ? nf(e.r.piezas) + " de " : ""}${nf(it.piezas)} pzas · L ${largoT(it)} m</small></span>
       ${comp ? pillEst(e.est) : on ? `<input class="mk-pz" type="number" inputmode="numeric" min="0" step="1" data-mkp="${it.id}" value="${esc(mk.sel[it.id])}" aria-label="Piezas colocadas">` : `<span class="cj-v">${nf(it.piezas)} pzas</span>`}</div>`; }).join("");
-  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(it0.marca || "")} · Ø${it0.diametro || ""}</h1><span class="ar-sub">${esc(it0.pieza || "")}${it0.forma ? " · " + esc(it0.forma) : ""} · L ${nf(it0.longitud)} m${it0.traslape != null ? " · traslape " + nf(it0.traslape) + " cm" : ""}</span></div></div>
+  return `<div class="ar-fh"><div><h1 class="ar-t">${esc(it0.marca || "")} · Ø${it0.diametro || ""}</h1><span class="ar-sub">${esc(it0.pieza || "")}${it0.forma ? " · " + esc(it0.forma) : ""} · L ${largoT(it0)} m${it0.traslape != null ? " · traslape " + nf(it0.traslape) + " cm" : ""}</span></div></div>
     ${kpis(resumen(its))}
     <div class="ar-filtros"><label class="fld"><span>Buscar</span><input type="search" data-mkq="1" value="${esc(mk.q)}" placeholder="Elemento, eje o nivel"></label></div>
     <div class="ar-acc"><button class="btn sm ghost" type="button" data-mkall="1">Marcar pendientes (${pend.length})</button>${ids.length ? `<button class="btn sm ghost" type="button" data-mknone="1">Limpiar</button>` : ""}</div>
