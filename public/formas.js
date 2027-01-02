@@ -1,7 +1,8 @@
 // DLV Plataforma — Formas de doblado: lee la forma y las medidas de cada marca en el texto de las láminas de despiece
 // (planos_paginas), las comprueba contra la longitud de corte de la planilla y las dibuja (SVG en pantalla, jsPDF en papel).
 // Croquis: { t: recta|L|C|bayoneta|escalonada|doblada|estribo|vincha, i: pata izq., tr: [tramos], d: pata der. (cm),
-//            a, b, g: estribo/vincha, ok: comprobado, var: el largo no es el del croquis de la lámina, lam: página }
+//            ir, dr: retorno de la pata (C1/C2 o gancho de 180°; g180 si es gancho), tx: textos de los tramos, prom: largo promedio de la marca,
+//            fte: "tekla" si viene del modelo (no se reemplaza con las láminas), a, b, g: estribo/vincha, ok: comprobado, var: el largo no es el del croquis de la lámina, lam: página }
 (function (raiz) {
 "use strict";
 const FORMA = "C \\(2 patas\\)|Doblada \\(bayoneta\\)|Doblada|Escalonada|Estribo|Recta|C|L";
@@ -90,6 +91,7 @@ function croquis(it, filas) {
       else if (fijo) x.ok = true;
       else { const p = Math.round(cm + (DESC[it.diametro] ?? 4) * nb / 2 - (r.i || 0) - (r.d || 0)); if (Math.abs(p - r.tr[0]) <= Math.max(4, 0.15 * r.tr[0])) { x.ok = true; x.tr = [p]; } else x.var = true; }
     }
+    if (!fijo && +it.piezas > 1 && it.grupo === "Losas") { x.prom = true; x.ok = false; x.var = true; }      // la planilla trae un solo largo promedio
     x.lam = r.lam; cand.push([x.ok ? 0 : 1, r.l1 - r.l0, x]);
   }
   if (!cand.length) return null;
@@ -103,16 +105,17 @@ function asignar(items, filas) {
 }
 
 /* ---------- textos ---------- */
-const NOMBRE = { recta: "Recta", L: "L", C: "C", bayoneta: "Bayoneta", escalonada: "Escalonada", doblada: "Doblada", estribo: "Estribo", vincha: "Vincha" };
+const NOMBRE = { recta: "Recta", L: "L", C: "C", bayoneta: "Bayoneta", escalonada: "Escalonada", doblada: "Doblada", traslape: "Con traslape", I: "I", estribo: "Estribo", vincha: "Vincha" };
 // Bayoneta y escalonada se cortan en taller y el quiebre se dobla en obra (decisión de DLV): no quedan por confirmar
-const enObra = (c) => !!c && ["bayoneta", "escalonada", "doblada"].includes(c.t);
+const enObra = (c) => !!c && !c.prom && ["bayoneta", "escalonada", "doblada", "traslape"].includes(c.t);
 const pendiente = (c) => !c || (!c.ok && !enObra(c));
-function nota(c) { if (!c) return "Sin croquis en las láminas"; if (enObra(c)) return "Quiebre: doblar en obra" + (c.var && c.lam ? " (ver lámina pág. " + c.lam + ")" : ""); if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
+function nota(c) { if (!c) return "Sin croquis en las láminas"; if (c.prom) return "Largo promedio: no cortar todavía"; if (enObra(c)) return "Quiebre: doblar en obra" + (c.var && c.lam ? " (ver lámina pág. " + c.lam + ")" : ""); if (c.ok) return ""; return (c.var ? "Confirmar forma y medidas" : "Confirmar el quiebre") + (c.lam ? " (lámina pág. " + c.lam + ")" : ""); }
 // En las piezas por confirmar de largo variable no se escribe la medida del tramo mayor: la de la lámina es de otra pieza
-function tramos(c) { const may = Math.max(...c.tr); return c.tr.map((v) => c.var && v === may ? "?" : String(v)); }
+function tramos(c) { if (c.tx) return c.tx; const may = Math.max(...c.tr); return c.tr.map((v) => c.var && v === may ? "?" : String(v)); }
 function medidas(c) {
   if (!c) return ""; if (c.t === "estribo") return c.a + " x " + c.b + (c.g ? ", ganchos " + c.g : ""); if (c.t === "vincha") return c.a + ", ganchos " + c.g;
-  return [c.i, ...tramos(c), c.d].filter((v) => v != null).join(" + ");
+  const pt = (v, r) => v == null ? null : c.g180 ? "gancho 180°" : r ? v + " (retorno " + r + ")" : v;
+  return [pt(c.i, c.ir), ...tramos(c), pt(c.d, c.dr)].filter((v) => v != null).join(" + ");
 }
 
 /* ---------- dibujo: líneas y textos en una caja de w x h ---------- */
@@ -128,11 +131,13 @@ function trazos(c, w, h, fs) {
   if (c.t === "vincha") { const g = h * 0.2; P.push([[x0 + g, y + g], [x0, y], [x1, y], [x1 - g, y + g]]); tx(c.a, w / 2, y - fs * 0.5); tx(c.g, x0 + g * 1.3, y + g + fs * 0.9); tx(c.g, x1 - g * 1.3, y + g + fs * 0.9); return { P, T }; }
   let pts, tt = tramos(c);
   if (c.t === "bayoneta") { const s = h * 0.13, q = (x1 - x0) * 0.12; pts = [[x0, y], [x0 + q, y], [x0 + q + s, y - s], [x1 - q - s, y - s], [x1 - q, y], [x1, y]]; tx(tt[0], w / 2, y - s - fs * 0.4); }
+  else if (c.t === "traslape") { const s = h * 0.13, r = Math.min(0.8, Math.max(0.24, c.tr[0] / suma(c.tr))), xm = x0 + (x1 - x0) * r; pts = [[x0, y], [xm, y], [xm + s, y - s], [x1, y - s]]; tx(tt[0], (x0 + xm) / 2, y - fs * 0.4); tx(tt[1], (xm + s + x1) / 2, y - s - fs * 0.4); }
   else if (c.tr.length === 2) { const r = Math.min(0.75, Math.max(0.2, c.tr[0] / suma(c.tr))), xm = x0 + (x1 - x0) * r, s = h * 0.15; pts = [[x0, y], [xm, y], [x1, y - s]]; tx(tt[0], (x0 + xm) / 2, y - fs * 0.4); tx(tt[1], (xm + x1) / 2, y - s / 2 - fs * 0.6); }
   else { pts = [[x0, y], [x1, y]]; tx(tt.join(" + "), w / 2, y - fs * 0.4); }
   const fin = pts[pts.length - 1];
-  if (c.i != null) { pts.unshift([x0, y + pata]); tx(c.i, x0 - fs * 0.3, y + pata * 0.75, "end"); }
-  if (c.d != null) { pts.push([x1, fin[1] + pata]); tx(c.d, x1 + fs * 0.3, fin[1] + pata * 0.75, "start"); }
+  const pg = c.g180 ? h * 0.17 : pata, rt = w * 0.07;
+  if (c.i != null) { pts.unshift([x0, y + pg]); if (c.ir) pts.unshift([x0 + rt, y + pg]); if (c.g180) tx("180°", x0 + rt * 1.15, y + pg + fs * 0.35, "start"); else { tx(c.i, x0 - fs * 0.3, y + pata * 0.75, "end"); if (c.ir) tx(c.ir, x0 + rt * 1.15, y + pg + fs * 0.35, "start"); } }
+  if (c.d != null) { const yd = fin[1] + pg; pts.push([x1, yd]); if (c.dr) pts.push([x1 - rt, yd]); if (c.g180) tx("180°", x1 - rt * 1.15, yd + fs * 0.35, "end"); else { tx(c.d, x1 + fs * 0.3, fin[1] + pata * 0.75, "start"); if (c.dr) tx(c.dr, x1 - rt * 1.15, yd + fs * 0.35, "end"); } }
   P.push(pts); return { P, T };
 }
 function svg(c, w = 170, h = 58) {

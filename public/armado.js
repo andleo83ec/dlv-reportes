@@ -348,7 +348,7 @@ async function leerFormas() {
   if (ocupado) return; ocupado = true; render();
   try {
     const pags = await fetchAll(() => sb.from("planos_paginas").select("id,juego,pagina,texto").eq("obra_id", obraId).order("juego").order("pagina").order("id"));
-    const filas = Formas.asignar(items, Formas.leer(pags));
+    const filas = Formas.asignar(items.filter((i) => !(i.croquis && i.croquis.fte)), Formas.leer(pags));
     if (!filas.length) { toast("No se encontraron croquis en las láminas de esta obra."); return; }
     const { data, error } = await sb.rpc("armado_guardar_croquis", { p_obra: obraId, p_filas: filas }); if (error) throw error;
     const m = new Map(filas.map((f) => [f.id, f.croquis])); for (const i of items) if (m.has(i.id)) i.croquis = m.get(i.id);

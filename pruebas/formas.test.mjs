@@ -8,3 +8,5 @@ test("barra con quiebre queda por confirmar y sin la medida del tramo mayor", ()
 test("estribo", () => assert.deepEqual([c("E8", 10, 1.62).a, c("E8", 10, 1.62).b], [42, 32]));
 test("largo fuera de rango: sin croquis", () => assert.equal(c("Mc.8", 12, 6), undefined));
 test("bayoneta y escalonada se doblan en obra", () => { const x = { t: "bayoneta", i: 18, tr: [566], d: 18, ok: false }; assert.equal(F.pendiente(x), false); assert.equal(F.nota(x), "Quiebre: doblar en obra"); });
+test("losa con varios largos: promedio, no cortar", () => { const x = F.asignar([{ id: 1, marca: "Mc.8", diametro: 12, longitud: 3.724, piezas: 121, grupo: "Losas" }], F.leer(pag))[0].croquis; assert.equal(F.pendiente(x), true); assert.match(F.nota(x), /promedio/); });
+test("gancho de 180", () => assert.equal(F.medidas({ t: "I", i: 18, ir: 9, tr: [1078], d: 18, dr: 9, g180: 1, ok: true }), "gancho 180° + 1078 + gancho 180°"));

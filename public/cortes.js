@@ -132,6 +132,7 @@ function buscarForma(d, marca, largo) {
   return plan._f.get(d + "|" + marca + "|" + largo.toFixed(2));
 }
 // Piezas que salen de una varilla, en el orden de los cortes, con su forma y elementos
+const avisoProm = () => { const a = formasPlan().filter((f) => f.croquis && f.croquis.prom); return a.length ? a.length + (a.length === 1 ? " marca tiene" : " marcas tienen") + " un solo largo promedio en la planilla (las barras reales miden distinto). El peso sirve; los cortes de esas marcas no." : ""; };
 const piezasDe = (r, p) => p.cortes.flatMap((c) => c.marcas.filter((x) => x.marca).map((x) => ({ marca: x.marca, cant: x.cant, largo: c.largo, f: buscarForma(r.d, x.marca, c.largo) })));
 const vDobleces = (r, p) => { const a = piezasDe(r, p).filter((z) => z.f); return a.length ? `<div class="co-fo">${a.map((z) => `<div><div class="co-ph"><b>${esc(z.marca)}</b><span>${f0(z.cant)} de ${f2(z.largo)} m</span></div>${Formas.svg(z.f.croquis)}<small>${esc(((e) => e.slice(0, 4).join(", ") + (e.length > 4 ? " y " + (e.length - 4) + " más" : ""))(Object.keys(z.f.els || {})))}${Formas.nota(z.f.croquis) ? `<br><b${Formas.pendiente(z.f.croquis) ? ' class="rojo"' : ""}>${esc(Formas.nota(z.f.croquis))}</b>` : ""}</small></div>`).join("")}</div>` : ""; };
 // Cuadre con Control de armado: la malla no se corta de varilla, se muestra aparte con los mismos filtros
@@ -171,6 +172,7 @@ function vPlan() {
       <div class="co-m">${p.cortes.map((c) => `${c.cant} de ${f2(c.largo)} m${marcasTxt(c) ? " (" + marcasTxt(c) + ")" : ""}`).join(" + ")}</div>${vDobleces(r, p)}</div>`).join("")}</div></details>`).join("");
   const fuera = plan.res.flatMap((r) => r.fuera.map((x) => `Ø${r.d} ${x.marca || ""} de ${f2(x.largo)} m (${f0(x.cant)})`));
   return `<div class="ar-fh"><div><h1 class="ar-t">${esc(plan.nombre)}</h1><span class="ar-sub">${esc(plan.alcance)} · varilla de ${f2(plan.op.barra)} m</span></div></div>
+    ${avisoProm() ? `<div class="note"><b>No cortar todavía:</b> ${esc(avisoProm())}</div>` : ""}
     ${fuera.length ? `<div class="note"><b>No caben en la varilla y quedaron fuera:</b> ${fuera.map(esc).join("; ")}. Hay que dividirlas con traslape.</div>` : ""}
     <div class="co-res"><div><small>Varillas a comprar</small><b>${f0(t.varillas)}</b></div><div><small>Hierro a comprar</small><b>${f0(t.compra)} kg</b></div><div><small>Chatarra</small><b>${f0(t.cha)} kg</b></div><div><small>Retazos que quedan</small><b>${f0(t.ret)} kg</b></div></div>
     <span class="code">${ahorro > 0.5 ? `Ahorra ${f0(ahorro)} kg frente a cortar cada largo por separado (${f0(t.sin)} varillas). ` : ""}${t.varillas ? t.varillas <= t.minimo ? "Es el mínimo posible de varillas." : `El mínimo teórico es ${f0(t.minimo)}.` : ""}${t.usados ? ` Usa ${f0(t.usados)} retazos de obra.` : ""}</span>
@@ -253,6 +255,7 @@ async function pdf() {
   const tx = (s, x, yy, sz = 8, b = false, o) => { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(sz); doc.setTextColor(45, 45, 45); doc.text(s, x, yy, o); };
   cab(); doc.setFont("helvetica", "normal"); doc.setFontSize(8);
   for (const l of doc.splitTextToSize("Alcance: " + plan.alcance, W)) { tx(l, M, y + 2); y += 4; } y += 2;
+  if (avisoProm()) { doc.setFont("helvetica", "bold"); doc.setFontSize(8); for (const l of doc.splitTextToSize("NO CORTAR TODAVÍA: " + avisoProm(), W)) { tx(l, M, y + 2, 8, true); y += 4; } y += 2; }
   const X = [M + 2, M + 52, M + 80, M + 112, M + 148, M + W - 2], fila = (c, b) => { c.forEach((v, i) => tx(v, X[i], y + 3.8, 8, b, i ? { align: "right" } : undefined)); doc.setDrawColor(210, 210, 210); doc.setLineWidth(0.15); doc.line(M, y + 5.6, M + W, y + 5.6); y += 5.6; };
   doc.setFillColor(236, 235, 231); doc.rect(M, y, W, 5.6, "F"); fila(["Diámetro", "Piezas kg", "Varillas", "Compra kg", "Chatarra kg", "Retazos kg"], true);
   for (const r of plan.res) { const k = kgm(r.d); cabe(6); fila(["Ø" + r.d, f0(r.metros * k), f0(r.varillas), f0(r.comprado * k), f0(r.chatarra * k), f0(r.retazos * k)]); }
